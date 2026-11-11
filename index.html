@@ -24,6 +24,36 @@
 .device-memory .checkbox input{margin-top:4px}
 .device-memory .sub{margin:0;line-height:1.6}
 .remembered-account{overflow-wrap:anywhere}
+
+.combined-picker .card-head{align-items:flex-start}
+.combined-picker input[type=month]{width:100%;min-width:0}
+.combined-balances th .detail{display:block;white-space:normal}
+.combined-balances td:last-child .button{white-space:nowrap}
+.combined-allocation{border:1px solid var(--line);border-radius:12px;padding:15px;margin:18px 0}
+.combined-allocation legend{color:var(--purple);padding:0 7px;font-size:13px;font-weight:600}
+.combined-total{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#f3edf9;border-radius:12px;padding:16px;margin:18px 0;color:#6e46a6}
+.combined-total output{font-size:22px;font-weight:600}
+.sidebar{overflow-y:auto}
+@media(max-width:650px){
+  .combined-picker .card-head{gap:10px;flex-wrap:wrap}
+  .combined-allocation{padding:12px}
+  .combined-total{padding:12px}
+  .combined-total output{font-size:20px}
+}
+.combined-value{text-align:right}
+@media(max-width:650px){
+  .combined-balances{width:100%;white-space:normal}
+  .combined-balances thead{display:none}
+  .combined-balances tbody{display:grid;gap:14px}
+  .combined-balances tr{display:block;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .combined-balances td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border:0}
+  .combined-balances td:first-child{border-bottom:1px solid var(--line);padding-top:0}
+  .combined-balances td[data-label]::before{content:attr(data-label);font-size:11px;color:#846993;max-width:58%}
+  .combined-balances td:last-child{padding-bottom:0}
+  .combined-balances td:last-child:empty{display:none}
+  .combined-balances td:last-child .button{width:100%}
+  .combined-value{flex-shrink:0}
+}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -249,7 +279,7 @@ var GharPhone=(function(){
 <body><div id="phone-status" class="phone-status" role="status" hidden></div><a class="skip" href="#main">Skip to content</a><div id="app"><div class="loading"><span class="brand-symbol">g.</span><h1>Opening Ghar…</h1><p>Getting your family space ready.</p></div></div><div id="modal-root"></div><div id="toast" role="status" aria-live="polite"></div><div id="save-progress" class="save-overlay" role="dialog" aria-modal="true" aria-labelledby="save-title" hidden><div class="save-panel" tabindex="-1"><span class="save-spinner" aria-hidden="true"></span><h2 id="save-title">Saving changes…</h2><p>Please wait while your changes are saved.</p></div></div><script>var GHAR_JOIN_ID=(function(){var id=new URLSearchParams(location.search).get("family")||"";return /^[A-Za-z0-9_-]{20,150}$/.test(id)?id:"";})();</script><script>/* Shared validation and accounting rules. No browser or Google dependencies. */
 var GharDomain = (function () {
   'use strict';
-  var VERSION='2.7.0';
+  var VERSION='2.8.0';
   var categories=['Rent','Groceries','Utilities','Home help','EMIs','Health','Family & education','Subscriptions','Travel','Food & outings','Other'];
   var types=['covered','additional','personal','direct','owner'];
   var tables={
@@ -307,6 +337,64 @@ var GharDomain = (function () {
       ? {split:prefix[1].toLowerCase(),text:content.slice(prefix[0].length)}
       : {split:'total',text:content};
   }
+  function transferInfo(value){
+    var content=String(value==null?'':value);
+    return content.indexOf('[Ghar combined:')===0?combinedInfo(content):repaymentInfo(content);
+  }
+  function combinedInfo(content){
+    var invalid={split:'combined',text:content,parts:[],invalid:true};
+    var header=content.match(/^\[Ghar combined:v1\|([^\]]+)\](?:\s+|$)/);
+    if(!header)return invalid;
+    var pieces=header[1].split('|'),parts=[],scopes=new Set();
+    if(pieces.length!==2)return invalid;
+    for(var piece of pieces){
+      var match=piece.match(/^(\d{4}-\d{2}):(plan|extras):(-?\d{1,11})$/);
+      if(!match)return invalid;
+      try{month(match[1]);}catch(e){return invalid;}
+      var amount=Number(match[3]);
+      if(!Number.isSafeInteger(amount)||Math.abs(amount)>10000000000||scopes.has(match[2]))return invalid;
+      scopes.add(match[2]);
+      parts.push({month:match[1],split:match[2],amount:amount/100});
+    }
+    var total=parts.reduce(function(n,part){return n+c(part.amount);},0);
+    if(total<=0||total>10000000000)return invalid;
+    return {split:'combined',text:content.slice(header[0].length),parts:parts,invalid:false,total:total/100};
+  }
+  function combinedPayment(parts,note){
+    if(!Array.isArray(parts)||parts.length!==2)fail('Choose a Plan month and an Extras month.');
+    var pieces=parts.map(function(part){
+      if(part.split!=='plan'&&part.split!=='extras')fail('Choose Plan or Extras for each allocation.');
+      return month(part.month)+':'+part.split+':'+c(money(part.amount,true,true));
+    });
+    var prefix='[Ghar combined:v1|'+pieces.join('|')+']';
+    var memo=String(note==null?'':note).trim(),stored=prefix+(memo?' '+memo:'');
+    if(stored.length>500)fail('Shorten the repayment note to '+(499-prefix.length)+' characters.');
+    var info=combinedInfo(stored);
+    if(info.invalid)fail('The allocations must add up to a positive payment of at most ₹10 crore.');
+    return {amount:info.total,note:stored};
+  }
+  function transferInPeriod(row,period){
+    if(!period||row.month===period)return true;
+    var payment=transferInfo(row.note);
+    return payment.split==='combined'&&(payment.invalid||payment.parts.some(function(part){return part.month===period;}));
+  }
+  function transferAllocations(rows,period){
+    var allocations=[];
+    rows.filter(alive).forEach(function(row){
+      var payment=transferInfo(row.note);
+      if(payment.split!=='combined'){
+        if(row.month===period)allocations.push(row);
+        return;
+      }
+      if(payment.invalid||c(payment.total)!==c(row.amount))return;
+      payment.parts.forEach(function(part){
+        if(part.month!==period||!c(part.amount))return;
+        allocations.push(Object.assign({},row,{amount:part.amount,
+          note:repaymentValue('',part.split,500,false)}));
+      });
+    });
+    return allocations;
+  }
   function repaymentValue(value,split,max,allowTotal){
     var content=String(value==null?'':value).trim();
     if(allowTotal&&split==='total'){
@@ -348,7 +436,7 @@ var GharDomain = (function () {
     ['members','budgets','expenses','transfers'].forEach(function(key){(state[key]||[]).forEach(function(r){if(!r.id||ids[key+':'+r.id])out.push(key+': missing or duplicate ID.');ids[key+':'+r.id]=true;});});
     state.members.forEach(function(m){if(!m.name||m.weight===''||!Number.isFinite(Number(m.weight))||+m.weight<0)out.push('Review member '+(m.name||m.id)+'.');if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.activeFrom||'')||(m.activeTo&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(m.activeTo)))out.push('Review membership dates for '+(m.name||m.id)+'.');});
     var emails={};state.members.forEach(function(m){if(m.email){var x=String(m.email).toLowerCase();if(emails[x])out.push('Duplicate member email: '+x);emails[x]=true;}});
-    ['budgets','expenses','transfers'].forEach(function(key){state[key].filter(function(r){return alive(r)&&(!period||r.month===period||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month||''));}).forEach(function(r){
+    ['budgets','expenses','transfers'].forEach(function(key){state[key].filter(function(r){return alive(r)&&(!period||r.month===period||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month||'')||(key==='transfers'&&transferInPeriod(r,period)));}).forEach(function(r){
       if(typeof r.amount!=='number'||!Number.isFinite(r.amount))out.push('Invalid amount at '+key+' '+r.id+'.');
       if((key==='budgets'&&r.amount<0)||(key==='transfers'&&r.amount<=0)||(key==='expenses'&&r.amount===0))out.push('Review the amount at '+key+' '+r.id+'.');
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month||''))out.push('Invalid month at '+key+' '+r.id+'.');
@@ -361,6 +449,10 @@ var GharDomain = (function () {
       if(key==='expenses'&&!r.sourceRow&&!r.date)out.push('Missing date at '+r.id+'.');
       if(key!=='budgets'&&r.date){try{date(r.date);}catch(e){out.push('Invalid date at '+r.id+'.');}}
       if(key==='transfers'&&r.from===r.to)out.push('A transfer uses the same sender and receiver at '+r.id+'.');
+      if(key==='transfers'){
+        var payment=transferInfo(r.note);
+        if(payment.split==='combined'&&(payment.invalid||c(payment.total)!==c(r.amount)))out.push('Review the combined repayment allocations at '+r.id+'.');
+      }
       if(key==='expenses'&&r.treatment==='direct'&&r.paidBy===r.recoverFrom)out.push('A direct repayment uses the same payer and borrower at '+r.id+'.');
       if(key==='expenses'&&r.treatment==='covered'&&!r.sourceRow&&!state.budgets.some(function(b){return b.id===r.budgetId&&alive(b)&&b.month===r.month;}))out.push('Review the linked budget at '+r.id+'.');
     });});
@@ -369,14 +461,15 @@ var GharDomain = (function () {
   function report(state,period,mode){
     var budgets=state.budgets.filter(function(r){return alive(r)&&r.month===period;});
     var expenses=state.expenses.filter(function(r){return alive(r)&&r.month===period;});
-    var transfers=state.transfers.filter(function(r){return alive(r)&&r.month===period;});
+    var transfers=transferAllocations(state.transfers,period);
+    var payments=state.transfers.filter(function(r){return alive(r)&&r.month===period;});
     var shared=expenses.filter(function(r){return r.treatment==='covered'||r.treatment==='additional';});
     var additional=expenses.filter(function(r){return r.treatment==='additional';});
     var covered=expenses.filter(function(r){return r.treatment==='covered';});
     var review=issues(state,period), valid=review.length===0;
     var planned=valid?sum(budgets):null,actual=valid?sum(shared):null,extras=valid?sum(additional):null;
     var included=state.members.filter(function(m){return active(m,period)||budgets.some(function(b){return b.assignedTo===m.id;})||expenses.some(function(r){return r.paidBy===m.id||r.recoverFrom===m.id;})||transfers.some(function(t){return t.from===m.id||t.to===m.id;});});
-    var stats={budgets:budgets,expenses:expenses,transfers:transfers,shared:shared,planned:planned,actual:actual,additional:extras,covered:valid?sum(covered):null,expected:valid?planned+extras:null,remaining:valid?planned-actual:null,issues:review,valid:valid,members:included,legacyDateCount:expenses.filter(function(e){return e.sourceRow&&e.date&&e.date.slice(0,7)!==e.month;}).length};
+    var stats={budgets:budgets,expenses:expenses,transfers:payments,shared:shared,planned:planned,actual:actual,additional:extras,covered:valid?sum(covered):null,expected:valid?planned+extras:null,remaining:valid?planned-actual:null,issues:review,valid:valid,members:included,legacyDateCount:expenses.filter(function(e){return e.sourceRow&&e.date&&e.date.slice(0,7)!==e.month;}).length};
     if(!valid){stats.split={valid:false,reason:'Review the sheet issues before using totals or balances.'};return stats;}
     var weights=included.map(function(m){return active(m,period)?Number(m.weight):0;});var weightSum=weights.reduce(function(a,b){return a+b;},0);
     if(weightSum<=0){stats.split={valid:false,reason:'No contributing members are active in this month.'};return stats;}
@@ -417,6 +510,22 @@ var GharDomain = (function () {
     var head=state.members.find(function(m){return m.id===state.settings.headId;});
     var suggestions=lines.filter(function(p){return p.id!==state.settings.headId&&c(p.net)!==0;}).map(function(p){return {from:p.net>0?p.id:state.settings.headId,to:p.net>0?state.settings.headId:p.id,amount:Math.abs(p.net)};});
     stats.split={valid:true,total:totalCents/100,lines:lines,suggestions:suggestions,head:head,mode:mode,hasTotalOnly:repayments.hasTotalOnly};return stats;
+  }
+  function combinedReport(state,planMonth,extrasMonth){
+    planMonth=month(planMonth);
+    extrasMonth=month(extrasMonth);
+    var plan=report(state,planMonth,'plan'),extras=report(state,extrasMonth,'extras');
+    if(!plan.split.valid)return {valid:false,reason:'Plan '+planMonth+' — '+plan.split.reason};
+    if(!extras.split.valid)return {valid:false,reason:'Extras '+extrasMonth+' — '+extras.split.reason};
+    var planLines=new Map(plan.split.lines.map(function(line){return [line.id,line];}));
+    var extraLines=new Map(extras.split.lines.map(function(line){return [line.id,line];}));
+    var lines=state.members.filter(function(person){return planLines.has(person.id)||extraLines.has(person.id);}).map(function(person){
+      var planNet=planLines.has(person.id)?planLines.get(person.id).net:0;
+      var extrasNet=extraLines.has(person.id)?extraLines.get(person.id).net:0;
+      return {id:person.id,name:person.name,plan:planNet,extras:extrasNet,net:(c(planNet)+c(extrasNet))/100};
+    });
+    return {valid:true,planMonth:planMonth,extrasMonth:extrasMonth,lines:lines,head:plan.split.head,
+      hasTotalOnly:plan.split.hasTotalOnly||extras.split.hasTotalOnly};
   }
   function allocate(total,weights){
     var weightSum=weights.reduce(function(a,b){return a+b;},0);
@@ -497,7 +606,7 @@ var GharDomain = (function () {
     expenses.forEach(function(e){if(e.recoverName&&e.treatment==='direct'&&members.indexOf(e.recoverName)<0)unmapped.push(e.sourceRow+' direct member '+e.recoverName);});
     return {members:members,budgets:budgets,expenses:expenses,electricity:legacyElectricity(sheets),unmapped:unmapped,startMonth:budgets.concat(expenses).map(function(r){return r.month;}).sort()[0]||''};
   }
-  return {VERSION:VERSION,categories:categories,types:types,tables:tables,fail:fail,text:text,email:email,month:month,date:date,money:money,required:required,active:active,validate:validate,report:report,issues:issues,sum:sum,cents:c,repaymentInfo:repaymentInfo,repaymentValue:repaymentValue,legacy:legacy,legacyPeriod:legacyPeriod,allocate:allocate,yes:yes,electricityInput:electricityInput,electricityReport:electricityReport,legacyElectricity:legacyElectricity,readingTime:readingTime,readingLocal:readingLocal,legacyReadingTime:legacyReadingTime};
+  return {VERSION:VERSION,categories:categories,types:types,tables:tables,fail:fail,text:text,email:email,month:month,date:date,money:money,required:required,active:active,validate:validate,report:report,issues:issues,sum:sum,cents:c,repaymentInfo:repaymentInfo,repaymentValue:repaymentValue,transferInfo:transferInfo,combinedPayment:combinedPayment,combinedReport:combinedReport,legacy:legacy,legacyPeriod:legacyPeriod,allocate:allocate,yes:yes,electricityInput:electricityInput,electricityReport:electricityReport,legacyElectricity:legacyElectricity,readingTime:readingTime,readingLocal:readingLocal,legacyReadingTime:legacyReadingTime};
 })();
 </script><script>/* Explicit local demo adapter. The deployed Google app never uses this store. */
 var GharDemo=(function(){
@@ -686,12 +795,175 @@ var GharHistoryUI=(function(){
   return {create:create};
 })();
 
+/* Two monthly allocations share one normal payment record. */
+/* Two monthly allocations share one normal payment record. */
+var GharRepaymentUI=(function(){
+  'use strict';
+  function create(api){
+    var S=api.S,D=api.D,esc=api.esc,money=api.money;
+    var connection='',planMonth='',extrasMonth='',draft=null;
+
+    function configure(){
+      if(connection===S.db.connection.id)return;
+      connection=S.db.connection.id;
+      planMonth=S.month;
+      var start=new Date(planMonth+'-01T12:00:00Z');
+      start.setUTCMonth(start.getUTCMonth()-1);
+      extrasMonth=start.toISOString().slice(0,7);
+      if(extrasMonth<'2000-01')extrasMonth='2000-01';
+      draft=null;
+    }
+    function selection(){configure();return D.combinedReport(S.db,planMonth,extrasMonth);}
+    function view(){
+      var combined=selection();
+      var picker='<section class="card combined-picker"><div class="card-head"><div><h2>Choose the two months</h2>'+
+        '<p>Combine planned expenses from one month with extras from another.</p></div>'+
+        '<button type="button" class="button tiny" data-go="transfers">Payment history</button></div>'+
+        '<div class="form-grid"><div class="field"><label for="combined-plan-month">Plan month</label>'+
+        '<input id="combined-plan-month" data-combined-month="plan" type="month" min="2000-01" max="2200-12" value="'+esc(planMonth)+'" required>'+
+        '</div><div class="field"><label for="combined-extras-month">Extras month</label>'+
+        '<input id="combined-extras-month" data-combined-month="extras" type="month" min="2000-01" max="2200-12" value="'+esc(extrasMonth)+'" required>'+
+        '</div></div></section>';
+      if(!combined.valid)return picker+'<div class="section">'+api.notice(combined.reason,'warn')+'</div>';
+
+      var rows=combined.lines.map(function(line){
+        var action='';
+        if(line.id!==combined.head.id&&D.cents(line.net)){
+          action='<button type="button" class="button tiny" data-action="combined-log" data-member="'+esc(line.id)+
+            '" aria-label="Log combined repayment for '+esc(line.name)+'">Log repayment</button>';
+        }else if(!D.cents(line.net)&&(D.cents(line.plan)||D.cents(line.extras))){
+          action='<span class="sub">Balances offset</span>';
+        }
+        return '<tr><td>'+api.person(line.id)+'</td><td data-label="'+esc('Plan · '+api.labelMonth(planMonth))+
+          '"><div class="combined-value">'+api.balance(line.plan)+'</div></td><td data-label="'+esc('Extras · '+api.labelMonth(extrasMonth))+
+          '"><div class="combined-value">'+api.balance(line.extras)+'</div></td><td data-label="Combined balance"><div class="combined-value">'+
+          api.balance(line.net)+'</div></td><td>'+action+'</td></tr>';
+      }).join('');
+      var hint='Log a member’s combined repayment with '+combined.head.name+'. A credit in one month can offset an amount owed in the other.';
+      return picker+'<section class="card section"><div class="card-head"><div><h2>Combined repayments</h2><p>'+esc(hint)+
+        '</p></div></div><div class="table-wrap"><table class="data-table combined-balances"><thead><tr>'+
+        '<th>Member</th><th class="num">Plan<span class="detail">'+esc(api.labelMonth(planMonth))+'</span></th>'+
+        '<th class="num">Extras<span class="detail">'+esc(api.labelMonth(extrasMonth))+'</span></th>'+
+        '<th class="num">Combined balance</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></section>'+
+        (combined.hasTotalOnly?'<div class="section">'+api.notice('Assign older Total-only payments in Transfers to include them in these selected balances.')+'</div>':'');
+    }
+    function allocationText(row){
+      var info=D.transferInfo(row.note);
+      if(info.split!=='combined')return '';
+      if(info.invalid)return 'Review the saved repayment allocations';
+      return info.parts.map(function(part){
+        return (part.split==='plan'?'Plan':'Extras')+' · '+api.labelMonth(part.month)+' · '+money(part.amount);
+      }).join(' | ');
+    }
+    function memberOptions(){
+      return S.db.members.map(function(member){return [member.id,member.name];});
+    }
+    function open(parts,from,to,old){
+      configure();
+      draft={old:old||null,pending:null};
+      var planned=parts.find(function(part){return part.split==='plan';});
+      var extra=parts.find(function(part){return part.split==='extras';});
+      var note=old?D.transferInfo(old.note).text:'';
+      var rowId=old?old.id:'';
+      var actions=(old?'<button class="button danger" type="button" data-archive="Transfers" data-id="'+esc(rowId)+'">Move to trash</button>':'')+
+        '<button class="button" type="button" data-action="close">Cancel</button>'+
+        '<button class="button primary" type="submit">'+(old?'Save repayment':'Log repayment')+'</button>';
+
+      var body='<form id="combined-repayment-form" data-request-id="'+esc(api.randomId())+'">'+
+        '<div class="form-grid">'+api.field('Payment date','combinedDate',old?old.date:api.today(),'date',true,'required')+
+        api.select('From member','combinedFrom',memberOptions(),from,false,'required')+
+        api.select('To member','combinedTo',memberOptions(),to,false,'required')+'</div>'+
+        '<fieldset class="combined-allocation"><legend>Planned expenses</legend><div class="form-grid">'+
+        api.field('Plan month','planMonth',planned.month,'month',false,'required min="2000-01" max="2200-12"')+
+        api.field('Apply to Plan (₹)','planAmount',planned.amount,'number',false,'required step="0.01" min="-100000000" max="100000000"')+
+        '</div></fieldset><fieldset class="combined-allocation"><legend>Extra expenses</legend><div class="form-grid">'+
+        api.field('Extras month','extrasMonth',extra.month,'month',false,'required min="2000-01" max="2200-12"')+
+        api.field('Apply to Extras (₹)','extrasAmount',extra.amount,'number',false,'required step="0.01" min="-100000000" max="100000000"')+
+        '</div></fieldset><p class="sub">Adjust the two amounts for a partial repayment. A negative allocation applies a credit.</p>'+
+        '<div class="combined-total"><span>Total repayment</span><output id="combined-payment-total" class="num" aria-live="polite"></output></div>'+
+        '<div class="form-grid">'+api.field('Note (optional)','combinedNote',note,'text',true,'maxlength="400"')+
+        '</div><div id="combined-repayment-error"></div><div class="form-actions">'+actions+'</div></form>';
+      api.openModal(old?'Edit combined repayment':'Log combined repayment','One payment, allocated to the two selected balances.',body);
+      updateTotal(document.getElementById('combined-repayment-form'));
+    }
+    function openEdit(row){
+      var info=D.transferInfo(row.note);
+      if(info.split!=='combined')return false;
+      if(info.invalid)throw new Error('Review this payment’s saved month allocations in the Sheet before editing it.');
+      open(info.parts,row.from,row.to,row);
+      return true;
+    }
+    function log(memberId){
+      var combined=selection();
+      if(!combined.valid)throw new Error(combined.reason);
+      var line=combined.lines.find(function(row){return row.id===memberId;});
+      if(!line||line.id===combined.head.id||!D.cents(line.net))throw new Error('There is no combined payment to record for this member.');
+      var direction=line.net>0?1:-1;
+      open([
+        {month:planMonth,split:'plan',amount:D.cents(line.plan)*direction/100},
+        {month:extrasMonth,split:'extras',amount:D.cents(line.extras)*direction/100}
+      ],direction>0?line.id:combined.head.id,direction>0?combined.head.id:line.id,null);
+    }
+    function updateTotal(form){
+      if(!form||form.id!=='combined-repayment-form')return;
+      var output=form.querySelector('#combined-payment-total');
+      try{
+        var planned=D.money(form.elements.planAmount.value,true,true);
+        var extra=D.money(form.elements.extrasAmount.value,true,true);
+        output.textContent=money((D.cents(planned)+D.cents(extra))/100);
+      }catch(e){output.textContent='Enter both amounts';}
+    }
+    function change(target){
+      if(!target.dataset.combinedMonth)return false;
+      configure();
+      try{
+        var value=D.month(target.value);
+        if(target.dataset.combinedMonth==='plan')planMonth=value;
+        else extrasMonth=value;
+        api.render();
+      }catch(e){target.value=target.dataset.combinedMonth==='plan'?planMonth:extrasMonth;api.toast(e.message);}
+      return true;
+    }
+    function input(target){updateTotal(target.closest&&target.closest('#combined-repayment-form'));}
+    async function submit(form,values){
+      if(form.id!=='combined-repayment-form')return false;
+      if(!draft)throw new Error('Reopen the combined repayment before saving.');
+      var payment=D.combinedPayment([
+        {month:values.planMonth,split:'plan',amount:values.planAmount},
+        {month:values.extrasMonth,split:'extras',amount:values.extrasAmount}
+      ],values.combinedNote);
+      var clean=D.validate('Transfers',{
+        date:values.combinedDate,from:values.combinedFrom,to:values.combinedTo,
+        amount:payment.amount,note:payment.note
+      },S.db,draft.old);
+      var fingerprint=JSON.stringify(clean);
+      if(draft.pending&&draft.pending!==fingerprint){
+        throw new Error('This payment may already be saved. Retry the same details, or refresh before changing them.');
+      }
+      draft.pending=fingerprint;
+      await api.mutate('save',{
+        table:'Transfers',id:draft.old?draft.old.id:'',revision:draft.old&&draft.old._rev,
+        requestId:form.dataset.requestId,values:clean
+      },draft.old?'Combined repayment updated.':'Combined repayment recorded.');
+      draft=null;
+      return true;
+    }
+    async function action(action,target){
+      if(action!=='combined-log')return false;
+      log(target.dataset.member);
+      return true;
+    }
+    return {view:view,change:change,input:input,submit:submit,action:action,openEdit:openEdit,allocationText:allocationText};
+  }
+  return {create:create};
+})();
+
 (function(){
   'use strict';
   var D=GharDomain,$=function(id){return document.getElementById(id);},nativeLive=typeof google!=='undefined'&&google.script&&google.script.run,remote=typeof GharRemote!=='undefined'?GharRemote:null,live=!!nativeLive;
   var icons={home:'M3 10 12 3l9 7M5 9v11h14V9M9 20v-7h6v7',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',plan:'M6 4h12v17H6zM9 4V2h6v2M9 9h6M9 13h6M9 17h4',receipt:'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h3',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',arrow:'M4 12h15M14 7l5 5-5 5',download:'M12 3v12M7 10l5 5 5-5M4 17v4h16v-4',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',check:'m5 12 4 4L19 6',info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',alert:'m12 3 10 18H2zM12 9v5M12 17h.01',wallet:'M3 6V4h16v4M3 6h17v15H3zM16 12h5v5h-5z',refresh:'M20 7a9 9 0 1 0 1 8M20 2v6h-6',print:'M6 9V3h12v6M6 18H3V9h18v9h-3M6 15h12v6H6zM17 12h.01',share:'M9 13l6 4M9 11l6-4M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0',close:'m6 6 12 12M6 18 18 6',bag:'M4 7h16l-1 14H5zM8 7V5a4 4 0 0 1 8 0v2',external:'M14 3h7v7M21 3 10 14M10 3H3v18h18v-7',copy:'M8 8h13v13H8zM16 8V3H3v13h5',lock:'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',plus:'M12 4v16M4 12h16',settings:'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z',swap:'M3 7h17M16 3l4 4-4 4M21 17H4M8 13l-4 4 4 4',edit:'M16 3l5 5-12 12H4v-5zM13 6l5 5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',sheet:'M5 3h14v18H5zM5 8h14M5 13h14M5 18h14M11 8v13',link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l3-3',clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',heart:'M20 5a5 5 0 0 0-8 1 5 5 0 0 0-8-1c-5 5 4 12 8 16 4-4 13-11 8-16'};
-  var S={boot:null,db:null,view:'overview',month:today().slice(0,7),tab:'family',splitMode:'total',search:'',payer:'all',type:'all',busy:false,saving:false,error:'',draft:null,setupStep:1,demo:false},modalFocus=null,toastTimer,poll,settingsDirty=false;
-  var navs=[['overview','grid','Overview'],['expenses','receipt','Expenses'],['budgets','plan','Monthly plan'],['family','users','Family split'],['transfers','swap','Transfers'],['electricity','wallet','Electricity'],['history','clock','Logs & recycle bin'],['settings','settings','Settings']];
+  var S={boot:null,db:null,view:'overview',month:today().slice(0,7),tab:'family',splitMode:'total',search:'',payer:'all',type:'all',category:'',busy:false,saving:false,error:'',draft:null,setupStep:1,demo:false},modalFocus=null,toastTimer,poll,settingsDirty=false;
+  var navs=[['overview','grid','Overview'],['expenses','receipt','Expenses'],['budgets','plan','Monthly plan'],['family','users','Family split'],['repayments','wallet','Repayments'],['transfers','swap','Transfers'],['electricity','wallet','Electricity'],['history','clock','Logs & recycle bin'],['settings','settings','Settings']];
   function randomId(){return typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);}
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function icon(name){return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(icons[name]||icons.receipt)+'"/></svg>';}
@@ -713,7 +985,19 @@ var GharHistoryUI=(function(){
   function saveProgress(label){var panel=$('save-progress');S.saving=!!label;if(!panel)return;if(label){saveFocus=document.activeElement;$('save-title').textContent=label;panel.hidden=false;$('app').inert=true;$('modal-root').inert=true;$('app').setAttribute('aria-busy','true');panel.querySelector('.save-panel').focus();}else{panel.hidden=true;$('app').inert=false;$('modal-root').inert=false;$('app').removeAttribute('aria-busy');if(saveFocus&&saveFocus.isConnected&&!saveFocus.disabled)saveFocus.focus();saveFocus=null;}}
   async function rpc(action,args){var label=saveLabel(action,args);if(label&&S.saving)throw new Error('Please wait for the current save to finish.');if(label)saveProgress(label);try{if(S.demo)return await GharDemo.call(Object.assign({action:action},args||{}));if(remote)return await remote.call(action,args);if(!live)throw new Error('Open the deployed Google app to use Google Sheets.');return await new Promise(function(resolve,reject){google.script.run.withSuccessHandler(function(r){if(r.ok)resolve(r.result);else{var e=new Error(r.error.message);e.code=r.error.code;reject(e);}}).withFailureHandler(function(e){reject(new Error(e.message||'Could not reach Google. Try again.'));}).api(Object.assign({action:action},args||{}));});}finally{if(label)saveProgress('');}}
   function categories(){try{var c=JSON.parse(S.db.settings.categories);return Array.isArray(c)&&c.length?c:D.categories;}catch(e){return D.categories;}}
-  function months(){var set=new Set([S.month,today().slice(0,7),S.db.settings.startMonth]);['budgets','expenses','transfers','electricity'].forEach(function(k){S.db[k].forEach(function(r){if(/^\d{4}-\d{2}$/.test(r.month||''))set.add(r.month);});});return Array.from(set).sort();}
+  function months(){
+    var set=new Set([S.month,today().slice(0,7),S.db.settings.startMonth]);
+    ['budgets','expenses','transfers','electricity'].forEach(function(key){
+      S.db[key].forEach(function(row){
+        if(/^\d{4}-\d{2}$/.test(row.month||''))set.add(row.month);
+      });
+    });
+    S.db.transfers.forEach(function(row){
+      var info=D.transferInfo(row.note);
+      if(info.split==='combined'&&!info.invalid)info.parts.forEach(function(part){set.add(part.month);});
+    });
+    return Array.from(set).sort();
+  }
   function report(){return D.report(S.db,S.month,S.splitMode);}
   function syncState(state){S.db=state;S.error='';if(!S.month)S.month=today().slice(0,7);if(!navs.some(function(n){return n[0]===S.view;}))S.view='overview';render();}
   async function mutate(action,args,message){var r=await rpc(action,args);S.db=r.state;S.error='';settingsDirty=false;closeModal();render();toast(r.warnings&&r.warnings.length?r.warnings.join(' '):message||'Saved to '+(S.demo?'the local demo':'Google Sheets')+'.');}
@@ -783,7 +1067,7 @@ var GharHistoryUI=(function(){
       (saved?'<div class="sub remembered-account">Remembered account '+esc(saved.email)+'<br><button class="text-button" data-action="remote-switch-account">Use another Google account</button></div>':'')+'</div>';
   }
   function brand(){return '<div class="brand"><span class="brand-symbol">g.</span><div><div class="brand-name">Ghar.</div><div class="brand-sub">Your family space</div></div></div>';}
-  function landing(){S.view='landing';window.scrollTo({top:0,behavior:'instant'});$('app').innerHTML='<div class="landing"><header class="landing-nav">'+brand()+'<span class="tag">GOOGLE SHEETS EDITION · 2.7</span></header><main class="landing-main" id="main"><section class="landing-copy"><div class="eyebrow">A LITTLE MORE CLARITY AT HOME</div><h1>One family.<br>One shared<br><em>money picture.</em></h1><p>Plan the month, add everyday expenses and see everyone’s share. Your family’s data stays in its own Google Sheet.</p>'+(S.error?notice(S.error,'error'):'')+'<div class="landing-buttons">'+(remote?button(remote.configured()?'remote-sign-in':'mobile-setup',remote.configured()?'Continue with Google':'Set up Google connection','lock','primary'):button('launch','Open Google app','external','primary'))+button('demo','Explore the demo','arrow')+(remote?button('phone-install','Install on your phone','download','soft'):'')+'</div>'+rememberControls()+'<p class="sub">'+(remote?'Install Ghar from this link on Android or iPhone. The owner completes the Google connection once; family members then sign in with their own accounts.':'The demo uses sample data on this device. Google sign-in and live sheets work in the Google-hosted app after the one-time installation.')+'</p><button class="text-button spaced" data-action="'+(remote?'mobile-setup':'install')+'">Installation guide '+icon('arrow')+'</button></section><section class="landing-art" aria-label="Illustrative sample budget"><div class="art-head"><span class="brand-symbol">g.</span><span>Your month, together</span></div><div class="art-purple"><p>SAMPLE MONTHLY PLAN</p><strong>₹30,000.00</strong><div class="art-line"></div></div><div class="art-row">'+avatar('Groceries')+'<span>Groceries</span><strong>Added to the sheet</strong></div><div class="art-row">'+avatar('Family',1)+'<span>Family contributions</span><strong>Everyone included</strong></div><div class="art-row">'+avatar('Home',2)+'<span>Your Google Sheet</span><strong>Always yours</strong></div><div class="floating-label">'+icon('check')+' A clearer month for everyone</div></section></main><section class="landing-features"><div class="landing-feature">'+icon('sheet')+'<h3>Your sheet is the database</h3><p>Create a new one or connect an existing sheet. Direct changes appear when the app refreshes.</p></div><div class="landing-feature">'+icon('users')+'<h3>A family that fits yours</h3><p>Choose your members and head of family. Add members and update access later.</p></div><div class="landing-feature">'+icon('receipt')+'<h3>Everyday updates, in the UI</h3><p>Add and edit expenses, plan budgets and record transfers from a phone or computer.</p></div></section></div>';}
+  function landing(){S.view='landing';window.scrollTo({top:0,behavior:'instant'});$('app').innerHTML='<div class="landing"><header class="landing-nav">'+brand()+'<span class="tag">GOOGLE SHEETS EDITION · 2.8</span></header><main class="landing-main" id="main"><section class="landing-copy"><div class="eyebrow">A LITTLE MORE CLARITY AT HOME</div><h1>One family.<br>One shared<br><em>money picture.</em></h1><p>Plan the month, add everyday expenses and see everyone’s share. Your family’s data stays in its own Google Sheet.</p>'+(S.error?notice(S.error,'error'):'')+'<div class="landing-buttons">'+(remote?button(remote.configured()?'remote-sign-in':'mobile-setup',remote.configured()?'Continue with Google':'Set up Google connection','lock','primary'):button('launch','Open Google app','external','primary'))+button('demo','Explore the demo','arrow')+(remote?button('phone-install','Install on your phone','download','soft'):'')+'</div>'+rememberControls()+'<p class="sub">'+(remote?'Install Ghar from this link on Android or iPhone. The owner completes the Google connection once; family members then sign in with their own accounts.':'The demo uses sample data on this device. Google sign-in and live sheets work in the Google-hosted app after the one-time installation.')+'</p><button class="text-button spaced" data-action="'+(remote?'mobile-setup':'install')+'">Installation guide '+icon('arrow')+'</button></section><section class="landing-art" aria-label="Illustrative sample budget"><div class="art-head"><span class="brand-symbol">g.</span><span>Your month, together</span></div><div class="art-purple"><p>SAMPLE MONTHLY PLAN</p><strong>₹30,000.00</strong><div class="art-line"></div></div><div class="art-row">'+avatar('Groceries')+'<span>Groceries</span><strong>Added to the sheet</strong></div><div class="art-row">'+avatar('Family',1)+'<span>Family contributions</span><strong>Everyone included</strong></div><div class="art-row">'+avatar('Home',2)+'<span>Your Google Sheet</span><strong>Always yours</strong></div><div class="floating-label">'+icon('check')+' A clearer month for everyone</div></section></main><section class="landing-features"><div class="landing-feature">'+icon('sheet')+'<h3>Your sheet is the database</h3><p>Create a new one or connect an existing sheet. Direct changes appear when the app refreshes.</p></div><div class="landing-feature">'+icon('users')+'<h3>A family that fits yours</h3><p>Choose your members and head of family. Add members and update access later.</p></div><div class="landing-feature">'+icon('receipt')+'<h3>Everyday updates, in the UI</h3><p>Add and edit expenses, plan budgets and record transfers from a phone or computer.</p></div></section></div>';}
   function renderOnboarding(){S.view='onboarding';$('app').innerHTML='<main class="onboarding" id="main"><header class="onboard-top">'+brand()+'<div class="sub">'+(S.demo?'Local demo · Google is not connected':esc(S.boot.profile.email))+'</div></header><section class="onboard-intro"><div class="eyebrow">WELCOME TO YOUR FAMILY SPACE</div><h1>Let’s make room for your family.</h1><p>Start a new budget or connect a sheet you already use.</p></section>'+(S.error?notice(S.error,'error'):'')+(S.demo?notice('Demo mode. All changes stay in this browser; no Google Sheet or sharing permission is changed.','warn'):'')+'<div class="choice-grid"><button class="choice" data-action="new-family"><span class="choice-icon">'+icon('plus')+'</span><h2>Create a family</h2><p>Choose your members. Ghar creates and prepares a new sheet in your Google account.</p><span class="text-button">Start with a new sheet '+icon('arrow')+'</span></button><button class="choice" data-action="connect"><span class="choice-icon">'+icon('link')+'</span><h2>Connect an existing sheet</h2><p>Join an existing Ghar family, or set up a spreadsheet you already own.</p><span class="text-button">Connect a sheet '+icon('arrow')+'</span></button></div>'+(S.demo?'<div style="text-align:center">'+button('sample','Load a sample dashboard','grid','soft')+'</div>':'')+(S.boot.connections.length?'<section class="card section"><h2>Recent families</h2>'+S.boot.connections.map(function(c){return '<div class="member-row"><span class="recent-box">'+icon('sheet')+'</span><div><h3>'+esc(c.familyName||c.title)+'</h3><p class="sub">'+esc(c.title)+'</p></div><button class="button tiny" style="margin-left:auto" data-connect="'+esc(c.id)+'">Open</button></div>';}).join('')+'</section>':'')+'<p class="sub" style="text-align:center;margin-top:28px">'+(S.demo?'<button class="text-button" data-action="landing">Back to welcome</button>':remote?'<button class="text-button" data-action="remote-switch-account">Switch Google account</button> · <button class="text-button" data-action="remote-sign-out">Sign out</button>':'Google sign-in is provided by the web app.')+'</p></main>';}
   function setupDraft(existing){var names=existing&&existing.legacy&&existing.legacy.memberNames||[];S.draft={nonce:typeof crypto.randomUUID==='function'?crypto.randomUUID():String(Date.now()),familyName:existing?existing.title:'Our Family',startMonth:existing&&existing.legacy.startMonth||today().slice(0,7),sheetId:existing&&existing.id||'',legacy:existing&&existing.legacy||null,importLegacy:!!names.length,headIndex:0,grantAccess:true,members:(names.length?names:['You','Member 2','Member 3','Member 4','Member 5']).map(function(n,i){return {name:n,email:i===0?S.boot.profile.email:''};})};S.setupStep=1;renderSetup();}
   function captureSetup(){if(!S.draft)return;var f=$('setup-form');if(!f)return;var v=new FormData(f),d=S.draft;if(v.has('familyName'))d.familyName=String(v.get('familyName'));if(v.has('startMonth'))d.startMonth=String(v.get('startMonth'));if(v.has('headIndex'))d.headIndex=+v.get('headIndex');d.members.forEach(function(m,i){if(v.has('memberName'+i))m.name=String(v.get('memberName'+i));if(v.has('memberEmail'+i))m.email=String(v.get('memberEmail'+i));});if($('import-legacy'))d.importLegacy=$('import-legacy').checked;if($('grant-setup'))d.grantAccess=$('grant-setup').checked;}
@@ -792,9 +1076,9 @@ var GharHistoryUI=(function(){
     if(step===2)body=notice('Select the head of family. That person is the Google account setting up this space. Other members can sign in using their own listed Google emails once sheet access is granted.')+'<div class="setup-member-head"><span>#</span><span>Name</span><span class="email-label">Google email (optional for other members)</span><span>Head</span></div>'+d.members.map(function(m,i){return '<div class="member-setup"><span class="member-number">'+(i+1)+'</span><input aria-label="Member '+(i+1)+' name" name="memberName'+i+'" value="'+esc(m.name)+'" required maxlength="100"><input class="email-field" aria-label="Member '+(i+1)+' Google email" name="memberEmail'+i+'" type="email" value="'+esc(i===d.headIndex?S.boot.profile.email:m.email===S.boot.profile.email?'':m.email)+'" '+(i===d.headIndex?'readonly':'')+' placeholder="name@gmail.com"><label class="head-cell"><input type="radio" name="headIndex" aria-label="Make member '+(i+1)+' head" value="'+i+'" '+(i===d.headIndex?'checked':'')+'></label></div>';}).join('');
     if(step===3)body='<div class="summary-list"><div><span>Family</span><strong>'+esc(d.familyName)+'</strong></div><div><span>Members</span><strong>'+d.members.length+'</strong></div><div><span>Head</span><strong>'+esc(d.members[d.headIndex].name)+'</strong></div><div><span>Database</span><strong>'+(d.sheetId?'Connect existing Google Sheet':'Create a new Google Sheet')+'</strong></div><div><span>First month</span><strong>'+labelMonth(d.startMonth)+'</strong></div><div><span>Legacy import</span><strong>'+(d.importLegacy?'Import once into new tables':'No import')+'</strong></div></div><label class="checkbox section"><input id="grant-setup" type="checkbox" '+(d.grantAccess?'checked':'')+'>Grant listed family Google accounts edit access to this sheet. Google may send sharing notifications.</label>'+notice(S.demo?'This is a demo setup. No Google file will be created.':'The new sheet will be created in your signed-in Google account. All later entries and updates are made from this app.');
     $('app').innerHTML='<main class="onboarding" id="main"><header class="onboard-top">'+brand()+'<div class="sub">'+esc(S.boot.profile.email)+(S.demo?' · Demo':'')+'</div></header><section class="onboard-intro"><div class="eyebrow">A SPACE OF YOUR OWN</div><h1>Set up your family.</h1></section><div class="steps">'+['The basics','Your people','Ready to go'].map(function(t,i){return '<span class="'+(step===i+1?'active':'')+'"><b>'+(i+1)+'</b>'+t+'</span>';}).join('')+'</div><section class="card setup-card"><h2 class="setup-title">'+['','Tell us about home','Who’s sharing the month?','Your family is ready'][step]+'</h2><p class="sub" style="margin-bottom:22px">'+['','Create the structure once. You can update it later.','Names stay editable. Google emails control app membership.','Review the details before creating your database.'][step]+'</p><form id="setup-form">'+body+'<div id="setup-error"></div><div class="form-actions">'+button(step===1?'cancel-setup':'setup-back',step===1?'Cancel':'Back')+'<button class="button primary" type="submit">'+(step===3?(S.demo?'Create demo family':d.sheetId?'Set up this sheet':'Create family & sheet'):'Continue')+icon('arrow')+'</button></div></form></section></main>';}
-  function render(){if(!S.db)return renderOnboarding();if(S.view==='setup')return renderSetup();var db=S.db,title=navs.find(function(n){return n[0]===S.view;})[2],me=db.members.find(function(m){return m.id===db.meId;});var views={overview:overview,expenses:expensesView,budgets:budgetView,family:familyView,transfers:transferView,electricity:E.view,history:H.main,settings:settingsView};$('app').innerHTML='<aside class="sidebar">'+brand()+'<div class="nav-label">YOUR HOUSEHOLD</div><nav class="nav" aria-label="Main navigation">'+navs.slice(0,-1).map(nav).join('')+'</nav><div class="nav-secondary"><div class="nav-label">YOUR FAMILY SPACE</div><nav class="nav">'+nav(navs[navs.length-1])+'</nav></div><div class="sidebar-bottom"><div class="home-note">'+icon('heart')+'<h3>'+esc(db.settings.familyName)+'</h3><p>'+db.members.filter(function(m){return D.active(m,today().slice(0,7));}).length+' active members.<br>One shared place for the month.</p></div><div class="profile">'+avatar(me.name)+'<div><strong>'+esc(me.name)+(db.isHead?' · Head':'')+'</strong><small title="'+esc(db.profile.email)+'">'+esc(db.profile.email)+'</small></div></div></div></aside><div class="shell"><header class="topbar"><div class="mobile-brand"><span class="brand-symbol">g.</span>Ghar.</div><div class="breadcrumb">'+esc(db.settings.familyName)+' <span>/</span><strong>'+title+'</strong></div><div class="top-actions"><span class="sync '+(S.demo?'demo':'')+'"><i class="dot"></i>'+(S.demo?'Local demo':'Google Sheet · 30s sync')+'</span>'+(remote&&!S.demo?'<button class="icon-button" data-action="remote-reauthorize" aria-label="Continue with Google">'+icon('lock')+'</button>':'')+'<button class="icon-button" data-action="refresh" aria-label="Refresh sheet">'+icon('refresh')+'</button><button class="icon-button" data-action="share" aria-label="Share family link">'+icon('share')+'</button></div></header><main class="main" id="main" tabindex="-1">'+head()+ '<div class="print-info">'+esc(db.settings.familyName)+' · '+labelMonth(S.month)+' · '+(S.demo?'Demo data':'Google Sheet')+'</div>'+(S.error?notice('Could not refresh: '+S.error+'. Previous data is still displayed.','error'):'')+(S.demo?notice('Demo data is stored on this device. Google sign-in, sheet creation and shared editing are available in the deployed Google app.','warn'):'')+views[S.view]()+ '<footer class="footer"><span>'+(S.demo?'Local demo · No Google Sheet is connected.':'Your Ghar database tabs are live. Direct edits appear on refresh or within 30 seconds.')+'</span><button class="text-button" data-action="help">How it works '+icon('arrow')+'</button></footer></main></div><nav class="mobile-nav" aria-label="Mobile navigation">'+navs.map(function(n){return '<button data-go="'+n[0]+'" class="'+(S.view===n[0]?'active':'')+'" '+(S.view===n[0]?'aria-current="page"':'')+'>'+icon(n[1])+'<span>'+({budgets:'Plan',family:'Family',transfers:'Transfers',electricity:'Power',history:'Logs'}[n[0]]||n[2])+'</span></button>';}).join('')+'</nav>';if(S.view==='expenses')expenseResults();if(S.view==='settings'&&remote){var phoneCard=document.createElement('section');phoneCard.className='card setting-card section';phoneCard.innerHTML='<h2>Ghar on your phone</h2><p class="sub">Install the app from this link. Internet is required for live family data.</p><div class="connection-actions">'+button('phone-install','Install app','download')+button('phone-update','Check app update','refresh')+(!S.demo?button('remote-reauthorize','Continue with Google','lock')+button('remote-switch-account','Switch Google account','users')+button('remote-sign-out','Sign out on this device','close'):'')+'</div>';document.getElementById('main').insertBefore(phoneCard,document.querySelector('.footer'));}}
+  function render(){if(!S.db)return renderOnboarding();if(S.view==='setup')return renderSetup();var db=S.db,title=navs.find(function(n){return n[0]===S.view;})[2],me=db.members.find(function(m){return m.id===db.meId;});var views={overview:overview,expenses:expensesView,budgets:budgetView,family:familyView,repayments:R.view,transfers:transferView,electricity:E.view,history:H.main,settings:settingsView};$('app').innerHTML='<aside class="sidebar">'+brand()+'<div class="nav-label">YOUR HOUSEHOLD</div><nav class="nav" aria-label="Main navigation">'+navs.slice(0,-1).map(nav).join('')+'</nav><div class="nav-secondary"><div class="nav-label">YOUR FAMILY SPACE</div><nav class="nav">'+nav(navs[navs.length-1])+'</nav></div><div class="sidebar-bottom"><div class="home-note">'+icon('heart')+'<h3>'+esc(db.settings.familyName)+'</h3><p>'+db.members.filter(function(m){return D.active(m,today().slice(0,7));}).length+' active members.<br>One shared place for the month.</p></div><div class="profile">'+avatar(me.name)+'<div><strong>'+esc(me.name)+(db.isHead?' · Head':'')+'</strong><small title="'+esc(db.profile.email)+'">'+esc(db.profile.email)+'</small></div></div></div></aside><div class="shell"><header class="topbar"><div class="mobile-brand"><span class="brand-symbol">g.</span>Ghar.</div><div class="breadcrumb">'+esc(db.settings.familyName)+' <span>/</span><strong>'+title+'</strong></div><div class="top-actions"><span class="sync '+(S.demo?'demo':'')+'"><i class="dot"></i>'+(S.demo?'Local demo':'Google Sheet · 30s sync')+'</span>'+(remote&&!S.demo?'<button class="icon-button" data-action="remote-reauthorize" aria-label="Continue with Google">'+icon('lock')+'</button>':'')+'<button class="icon-button" data-action="refresh" aria-label="Refresh sheet">'+icon('refresh')+'</button><button class="icon-button" data-action="share" aria-label="Share family link">'+icon('share')+'</button></div></header><main class="main" id="main" tabindex="-1">'+head()+ '<div class="print-info">'+esc(db.settings.familyName)+' · '+(S.view==='repayments'?'Combined repayments':labelMonth(S.month))+' · '+(S.demo?'Demo data':'Google Sheet')+'</div>'+(S.error?notice('Could not refresh: '+S.error+'. Previous data is still displayed.','error'):'')+(S.demo?notice('Demo data is stored on this device. Google sign-in, sheet creation and shared editing are available in the deployed Google app.','warn'):'')+views[S.view]()+ '<footer class="footer"><span>'+(S.demo?'Local demo · No Google Sheet is connected.':'Your Ghar database tabs are live. Direct edits appear on refresh or within 30 seconds.')+'</span><button class="text-button" data-action="help">How it works '+icon('arrow')+'</button></footer></main></div><nav class="mobile-nav" aria-label="Mobile navigation">'+navs.map(function(n){return '<button data-go="'+n[0]+'" class="'+(S.view===n[0]?'active':'')+'" '+(S.view===n[0]?'aria-current="page"':'')+'>'+icon(n[1])+'<span>'+({budgets:'Plan',family:'Family',repayments:'Repay',transfers:'Transfers',electricity:'Power',history:'Logs'}[n[0]]||n[2])+'</span></button>';}).join('')+'</nav>';if(S.view==='expenses')expenseResults();if(S.view==='settings'&&remote){var phoneCard=document.createElement('section');phoneCard.className='card setting-card section';phoneCard.innerHTML='<h2>Ghar on your phone</h2><p class="sub">Install the app from this link. Internet is required for live family data.</p><div class="connection-actions">'+button('phone-install','Install app','download')+button('phone-update','Check app update','refresh')+(!S.demo?button('remote-reauthorize','Continue with Google','lock')+button('remote-switch-account','Switch Google account','users')+button('remote-sign-out','Sign out on this device','close'):'')+'</div>';document.getElementById('main').insertBefore(phoneCard,document.querySelector('.footer'));}}
   function nav(n){return '<button data-go="'+n[0]+'" class="'+(S.view===n[0]?'active':'')+'" '+(S.view===n[0]?'aria-current="page"':'')+'>'+icon(n[1])+'<span>'+n[2]+'</span></button>';}
-  function head(){if(S.view==='history')return '<section class="page-head"><div><div class="eyebrow">'+esc(S.db.settings.familyName)+'</div><h1>Your family’s history.</h1><p>Review changes and recover deleted entries across all months.</p></div></section>';var titles={overview:[labelMonth(S.month).split(' ')[0]+', at a glance.','A clear view of your plan, spending and family contributions.'],expenses:['Every expense, together.','Add everyday purchases and keep everyone in the picture.'],budgets:['Give the month a plan.','Set a budget and choose who will handle each planned cost.'],family:['Everyone’s share, clearly.','Compare the initial plan, extra contributions and their combined total.'],transfers:['Keep repayments in view.','A transfer updates balances without counting as a new expense.'],electricity:['Electricity, floor by floor.','Calculate your family’s share and keep other households outside the budget.'],settings:['Your family, your settings.','Manage your people, database connection and family preferences.']};var x=titles[S.view];return '<section class="page-head"><div><div class="eyebrow">'+esc(String(S.db.settings.familyName).toUpperCase())+'</div><h1>'+esc(x[0])+'</h1><p>'+esc(x[1])+'</p></div><div class="controls"><label for="month" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Select month</label><input class="month-select" id="month" type="month" value="'+S.month+'">'+button(S.view==='budgets'?'add-budget':S.view==='transfers'?'add-transfer':S.view==='electricity'?'add-electricity':'add-expense',S.view==='budgets'?'Add plan item':S.view==='transfers'?'Record transfer':S.view==='electricity'?'Add split':'Add expense','plus','primary')+'</div></section>';}
+  function head(){if(S.view==='repayments')return '<section class="page-head"><div><div class="eyebrow">'+esc(S.db.settings.familyName)+'</div><h1>Repay two months together.</h1><p>Choose a Plan month and an Extras month, then record one combined repayment.</p></div></section>';if(S.view==='history')return '<section class="page-head"><div><div class="eyebrow">'+esc(S.db.settings.familyName)+'</div><h1>Your family’s history.</h1><p>Review changes and recover deleted entries across all months.</p></div></section>';var titles={overview:[labelMonth(S.month).split(' ')[0]+', at a glance.','A clear view of your plan, spending and family contributions.'],expenses:['Every expense, together.','Add everyday purchases and keep everyone in the picture.'],budgets:['Give the month a plan.','Set a budget and choose who will handle each planned cost.'],family:['Everyone’s share, clearly.','Compare the initial plan, extra contributions and their combined total.'],transfers:['Keep repayments in view.','A transfer updates balances without counting as a new expense.'],electricity:['Electricity, floor by floor.','Calculate your family’s share and keep other households outside the budget.'],settings:['Your family, your settings.','Manage your people, database connection and family preferences.']};var x=titles[S.view];return '<section class="page-head"><div><div class="eyebrow">'+esc(String(S.db.settings.familyName).toUpperCase())+'</div><h1>'+esc(x[0])+'</h1><p>'+esc(x[1])+'</p></div><div class="controls"><label for="month" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Select month</label><input class="month-select" id="month" type="month" value="'+S.month+'">'+button(S.view==='budgets'?'add-budget':S.view==='transfers'?'add-transfer':S.view==='electricity'?'add-electricity':'add-expense',S.view==='budgets'?'Add plan item':S.view==='transfers'?'Record transfer':S.view==='electricity'?'Add split':'Add expense','plus','primary')+'</div></section>';}
   function metric(label,value,sub,ico){return '<div class="metric"><div class="metric-label"><span class="metric-icon">'+icon(ico)+'</span>'+label+'</div><div class="metric-value num">'+money(value)+'</div><p class="sub">'+sub+'</p></div>';}
   function stats(items){return '<div class="stat-strip">'+items.map(function(x){return '<div class="stat-box"><p>'+x[0]+'</p><strong class="num">'+x[1]+'</strong><small>'+x[2]+'</small></div>';}).join('')+'</div>';}
   function issuesNotice(r){return (r.legacyDateCount?notice(r.legacyDateCount+' imported entry has a date outside its worksheet month. Its original month assignment is retained; review its date before editing.','warn'):'')+(r.issues.length?notice(r.issues.length+' sheet issue(s) need review. Totals and balances are withheld until these rows are corrected.','error')+'<ul class="issue-list">'+r.issues.map(function(i){return '<li>'+esc(i)+'</li>';}).join('')+'</ul>':'');}
@@ -802,8 +1086,23 @@ var GharHistoryUI=(function(){
   function categoryBars(rows){if(!rows.length)return empty('No shared spending yet.','Your categories will appear as purchases are added.');var map=Object.create(null);rows.forEach(function(r){map[r.category]=(map[r.category]||0)+D.cents(r.amount);});var cat=Object.keys(map).map(function(k){return {name:k,value:map[k]/100};}).sort(function(a,b){return b.value-a.value;}),max=Math.max.apply(null,cat.map(function(c){return Math.abs(c.value);}).concat([1]));return cat.slice(0,6).map(function(c){return '<div class="category-row"><div class="spread"><span>'+esc(c.name)+'</span><span class="num">'+money(c.value)+'</span></div><div class="progress"><span style="width:'+Math.abs(c.value)/max*100+'%"></span></div></div>';}).join('')+'<p class="chart-note">Refunds reduce their category total. Personal, owner and direct expenses stay outside shared spending.</p>';}
   function trend(){var periods=months().slice(-6),reports=periods.map(function(m){return D.report(S.db,m,'actual');}),max=Math.max.apply(null,reports.map(function(r){return r.actual===null?0:Math.abs(r.actual);}).concat([1]));return '<div class="bar-chart">'+periods.map(function(m,i){var actual=reports[i].actual;return '<button class="bar-item '+(m===S.month?'active':'')+'" data-month="'+m+'" aria-label="'+labelMonth(m)+', recorded spending '+money(actual)+'"><span class="bar-value num">'+(actual===null?'Review':compact(actual))+'</span><span class="bar" style="height:'+(actual===null?3:Math.max(3,Math.abs(actual)/max*145))+'px"></span></button>';}).join('')+'</div><div class="bar-labels">'+periods.map(function(m){return '<span>'+new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',timeZone:'UTC'})+'</span>';}).join('')+'</div><p class="chart-note">Tap a month to explore. Only recorded shared payments are included.</p>';}
   function tag(t){return '<span class="tag '+esc(t)+'">'+({covered:'Covered by plan',additional:'Additional',personal:'Personal',direct:'Direct repayment',owner:'Owner recovery'})[t]+'</span>';}
-  function filteredExpenses(){return S.db.expenses.filter(function(e){return !e.deletedAt&&e.month===S.month&&(S.payer==='all'||e.paidBy===S.payer)&&(S.type==='all'||e.treatment===S.type)&&(!S.search||[e.description,e.category,memberName(e.paidBy)].join(' ').toLowerCase().includes(S.search.toLowerCase()));}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'')||b.updatedAt.localeCompare(a.updatedAt);});}
-  function expensesView(){var r=report();return issuesNotice(r)+stats([['Recorded shared spending',money(r.actual),'Covered purchases + additional shared expenses'],['Covered by plan',money(r.covered),'Part of recorded spending, counted once'],['Additional shared expenses',money(r.additional),'Outside the initial plan']])+'<section class="card"><div class="filters"><label class="search">'+icon('search')+'<input id="expense-search" type="search" aria-label="Search expenses" placeholder="Search a purchase or category…" value="'+esc(S.search)+'"></label><select class="filter-select" id="payer-filter" aria-label="Filter by payer"><option value="all">Everyone</option>'+S.db.members.map(function(m){return '<option value="'+m.id+'" '+(S.payer===m.id?'selected':'')+'>'+esc(m.name)+'</option>';}).join('')+'</select><select class="filter-select" id="type-filter" aria-label="Filter by treatment"><option value="all">All types</option>'+D.types.map(function(t){return '<option value="'+t+'" '+(S.type===t?'selected':'')+'>'+({covered:'Covered by plan',additional:'Additional',personal:'Personal',direct:'Direct repayment',owner:'Owner recovery'})[t]+'</option>';}).join('')+'</select>'+button('csv-expenses','CSV','download','tiny')+'</div><div id="expense-results"></div></section>';}
+  function expenseCategories(){
+    return Array.from(new Set(categories().concat(S.category?[S.category]:[],S.db.expenses.filter(function(row){return !row.deletedAt;}).map(function(row){
+      return row.category;
+    })).filter(function(category){return typeof category==='string'&&category;}))).sort(function(a,b){return a.localeCompare(b);});
+  }
+  function filteredExpenses(){
+    return S.db.expenses.filter(function(expense){
+      return !expense.deletedAt&&expense.month===S.month&&
+        (S.payer==='all'||expense.paidBy===S.payer)&&
+        (S.type==='all'||expense.treatment===S.type)&&
+        (!S.category||expense.category===S.category)&&
+        (!S.search||[expense.description,expense.category,memberName(expense.paidBy)].join(' ').toLowerCase().includes(S.search.toLowerCase()));
+    }).sort(function(a,b){
+      return (b.date||'').localeCompare(a.date||'')||(b.updatedAt||'').localeCompare(a.updatedAt||'');
+    });
+  }
+  function expensesView(){var r=report();return issuesNotice(r)+stats([['Recorded shared spending',money(r.actual),'Covered purchases + additional shared expenses'],['Covered by plan',money(r.covered),'Part of recorded spending, counted once'],['Additional shared expenses',money(r.additional),'Outside the initial plan']])+'<section class="card"><div class="filters"><label class="search">'+icon('search')+'<input id="expense-search" type="search" aria-label="Search expenses" placeholder="Search a purchase or category…" value="'+esc(S.search)+'"></label><select class="filter-select" id="payer-filter" aria-label="Filter by payer"><option value="all">Everyone</option>'+S.db.members.map(function(m){return '<option value="'+m.id+'" '+(S.payer===m.id?'selected':'')+'>'+esc(m.name)+'</option>';}).join('')+'</select><select class="filter-select" id="category-filter" aria-label="Filter by category"><option value="">All categories</option>'+expenseCategories().map(function(category){return '<option value="'+esc(category)+'" '+(S.category===category?'selected':'')+'>'+esc(category)+'</option>';}).join('')+'</select><select class="filter-select" id="type-filter" aria-label="Filter by treatment"><option value="all">All types</option>'+D.types.map(function(t){return '<option value="'+t+'" '+(S.type===t?'selected':'')+'>'+({covered:'Covered by plan',additional:'Additional',personal:'Personal',direct:'Direct repayment',owner:'Owner recovery'})[t]+'</option>';}).join('')+'</select>'+button('csv-expenses','CSV','download','tiny')+'</div><div id="expense-results"></div></section>';}
   function expenseResults(){var rows=filteredExpenses();$('expense-results').innerHTML='<div class="table-meta"><span>'+rows.length+' matching entries</span><span class="num">Filtered total '+money(D.sum(rows))+'</span></div>'+(rows.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Purchase</th><th>Paid by</th><th>Type</th><th class="num">Amount</th><th></th></tr></thead><tbody>'+rows.map(function(e){var repayment=expenseRepayment(e);return '<tr><td style="white-space:nowrap">'+dateLabel(e.date)+'</td><td class="description">'+esc(repayment.text)+'<span class="detail">'+esc(e.category)+(e.treatment==='direct'?' · Repay from '+esc(memberName(e.recoverFrom))+' · '+storedRepaymentLabel(repayment.split):'')+'</span></td><td>'+person(e.paidBy)+'</td><td>'+tag(e.treatment)+'</td><td class="num">'+money(e.amount)+'</td><td><div class="row-actions"><button class="button tiny" data-edit="Expenses" data-id="'+e.id+'" aria-label="Edit '+esc(repayment.text)+'">'+icon('edit')+'</button></div></td></tr>';}).join('')+'</tbody></table></div>':empty('No purchases in this view.','Add an expense or adjust the filters.',button('add-expense','Add expense','plus','soft')));}
   function budgetView(){var r=report();return issuesNotice(r)+stats([['Initial monthly plan',money(r.planned),r.budgets.length+' budget items'],['Recorded spending',money(r.actual),'Log each paid bill as an expense'],['Plan + additional expenses',money(r.expected),'A forecast, separate from actual payments']])+'<section class="card"><div class="card-head"><div><h2>The plan for '+labelMonth(S.month)+'</h2><p>Assigned amounts are expected costs, not proof of payment.</p></div><div class="row">'+button('copy-budget','Copy a month','copy','tiny')+button('csv-budgets','CSV','download','tiny')+'</div></div>'+(r.budgets.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>Budget item</th><th>Assigned to</th><th class="num">Planned</th><th class="num">Linked purchases</th><th></th></tr></thead><tbody>'+r.budgets.map(function(b){var spent=r.expenses.filter(function(e){return e.budgetId===b.id&&e.treatment==='covered';});return '<tr><td class="description">'+esc(b.description)+'<span class="detail">'+esc(b.category)+'</span></td><td>'+person(b.assignedTo)+'</td><td class="num">'+money(b.amount)+'</td><td class="num">'+money(D.sum(spent))+'</td><td><div class="row-actions"><button class="button tiny" data-edit="Budgets" data-id="'+b.id+'" aria-label="Edit '+esc(b.description)+'">'+icon('edit')+'</button><button class="button tiny" data-pay-budget="'+b.id+'">Log payment</button></div></td></tr>';}).join('')+'</tbody><tfoot><tr><td colspan="2">Planned total</td><td class="num">'+money(r.planned)+'</td><td></td><td></td></tr></tfoot></table></div>':empty('Start with the costs you expect.','Add rent, groceries, bills and any other plan items.',button('add-budget','Add a plan item','plus','soft')))+'</section>';}
   function balance(n){return '<strong class="num '+(n<0?'negative':'positive')+'">'+money(Math.abs(n))+'</strong><span class="detail">'+(n>0?'To contribute':n<0?'To receive':'Balanced')+'</span>';}
@@ -847,7 +1146,7 @@ var GharHistoryUI=(function(){
           '" data-amount="'+t.amount+'">Record payment</button></div></div>';
       }).join('')+'</div>':empty('All balances are even.','New plan items, extras and repayments will update this view.'))+'</section>';
   }
-  function repaymentLabel(scope){return {plan:'Plan',extras:'Extras',total:'Total'}[scope];}
+  function repaymentLabel(scope){return {plan:'Plan',extras:'Extras',total:'Total',combined:'Combined'}[scope];}
   function storedRepaymentLabel(scope){return scope==='total'?'Total only':repaymentLabel(scope);}
   function expenseRepayment(expense){
     return expense.treatment==='direct'?D.repaymentInfo(expense.description):{text:expense.description,split:''};
@@ -855,9 +1154,9 @@ var GharHistoryUI=(function(){
   function transferView(){
     var rows=report().transfers.sort(function(a,b){return b.date.localeCompare(a.date);});
     var tableRows=rows.map(function(t){
-      var payment=D.repaymentInfo(t.note);
+      var payment=D.transferInfo(t.note);
       return '<tr><td>'+dateLabel(t.date)+'</td><td>'+person(t.from)+'</td><td>'+person(t.to)+'</td><td>'+
-        storedRepaymentLabel(payment.split)+'</td><td>'+esc(payment.text)+'</td><td class="num">'+money(t.amount)+
+        storedRepaymentLabel(payment.split)+(payment.split==='combined'?'<span class="detail">'+esc(R.allocationText(t))+'</span>':'')+'</td><td>'+esc(payment.text)+'</td><td class="num">'+money(t.amount)+
         '</td><td><button class="button tiny" data-edit="Transfers" data-id="'+esc(t.id)+'" aria-label="Edit transfer">'+
         icon('edit')+'</button></td></tr>';
     }).join('');
@@ -889,8 +1188,13 @@ var GharHistoryUI=(function(){
       options.map(function(o){return '<option value="'+o[0]+'" '+(o[0]===scope?'selected':'')+'>'+o[1]+'</option>';}).join('')+
       '</select></div>';
   }
-  function editRecord(table,id,prefill){var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v=Object.assign({date:formDate(),month:S.month,category:categories()[0],paidBy:S.db.meId,assignedTo:S.db.meId,treatment:'additional',name:'',email:'',activeFrom:today().slice(0,7),activeTo:'',weight:1,from:S.db.meId,to:S.db.settings.headId},old||{},prefill||{});var options=S.db.members.map(function(m){return [m.id,m.name];}),body='';if(table==='Expenses'){options=[['','Choose a member']].concat(options);if(!options.some(function(o){return o[0]===v.paidBy;}))v.paidBy='';}
-    var existingDirect=old&&old.treatment==='direct',payment=table==='Transfers'&&old?D.repaymentInfo(old.note):null;
+  function editRecord(table,id,prefill){
+    if(table==='Transfers'&&id){
+      var payment=S.db.transfers.find(function(row){return row.id===id;});
+      if(payment&&R.openEdit(payment))return;
+    }
+var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v=Object.assign({date:formDate(),month:S.month,category:categories()[0],paidBy:S.db.meId,assignedTo:S.db.meId,treatment:'additional',name:'',email:'',activeFrom:today().slice(0,7),activeTo:'',weight:1,from:S.db.meId,to:S.db.settings.headId},old||{},prefill||{});var options=S.db.members.map(function(m){return [m.id,m.name];}),body='';if(table==='Expenses'){options=[['','Choose a member']].concat(options);if(!options.some(function(o){return o[0]===v.paidBy;}))v.paidBy='';}
+    var existingDirect=old&&old.treatment==='direct',payment=table==='Transfers'&&old?D.transferInfo(old.note):null;
     var direct=existingDirect?D.repaymentInfo(old.description):null;
     if(table==='Expenses')body=field('What was it for?','description',direct?direct.text:v.description||'','text',true,'required maxlength="300"')+field('Date','date',v.date||'','date',false,'required')+field('Amount (₹)','amount',v.amount==null?'':v.amount,'number',false,'required step="0.01" min="-100000000" max="100000000"')+select('Category','category',Array.from(new Set(categories().concat(v.category))).map(function(c){return [c,c];}),v.category,false,'required')+select('Paid by','paidBy',options,v.paidBy,false,'required')+select('How should this be treated?','treatment',D.types.map(function(t){return [t,{covered:'Covered by a plan item',additional:'Additional shared expense',personal:'Personal (outside family split)',direct:'Direct repayment by a member',owner:'Recover from landlord / owner'}[t]];}),v.treatment,true)+'<div class="field full" id="budget-link-field"><label for="form-budgetId">Covered by which plan item?</label><select name="budgetId" id="form-budgetId"></select></div><div class="field full" id="recover-field"><label for="form-recoverFrom">'+(v.treatment==='owner'?'Owner / landlord name':'Member who will repay')+'</label><select name="recoverFrom" id="form-recoverFrom">'+[['','Choose a member']].concat(options).map(function(o){return '<option value="'+o[0]+'" '+(o[0]===v.recoverFrom?'selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select><input id="owner-name" name="ownerName" value="'+esc(v.treatment==='owner'?v.recoverFrom||'Landlord':'Landlord')+'" placeholder="Owner name"></div>'+repaymentField('repayment',direct?direct.split:'',!!direct&&direct.split==='total')+'<p class="sub field full">Use a negative amount for a refund. The date determines the expense month. Personal, direct and owner entries stay outside shared spending.</p>';
     if(table==='Budgets')body=field('Budget item','description',v.description||'','text',true,'required maxlength="300"')+field('Budget month','month',v.month,'month',false,'required')+field('Planned amount (₹)','amount',v.amount==null?'':v.amount,'number',false,'required min="0" max="100000000" step="0.01"')+select('Category','category',Array.from(new Set(categories().concat(v.category))).map(function(c){return [c,c];}),v.category,false,'required')+select('Assigned to','assignedTo',[['','Unassigned']].concat(options),v.assignedTo,false)+ '<p class="sub field full">A budget is a plan. Use “Log payment” when the bill is actually paid, so it appears in recorded spending.</p>';
@@ -908,7 +1212,7 @@ var GharHistoryUI=(function(){
   function shareModal(){if(S.demo){openModal('Sharing works in the Google app','This preview is a local demo.','<p class="body-text">After installation, add family Google emails in Settings and grant sheet access. Use “Share family link” to copy a join link for that family.</p><div class="form-actions">'+button('close','Got it','','primary')+'</div>');return;}var join=S.db.appUrl+'?family='+encodeURIComponent(S.db.connection.id);openModal('Bring your family together','Members need their own listed Google email and edit access to the sheet.','<div class="field"><label for="join-link">Family join link</label><input id="join-link" value="'+esc(join)+'" readonly></div><p class="sub section">Only Google accounts with sheet access and active Ghar membership can load the family data. Give this link to your family after adding their emails in Settings.</p><div class="form-actions">'+button('copy-join','Copy join link','copy','primary')+button('close','Close')+'</div>');}
   function mobileSetup(){openModal('Connect the phone app','The owner completes this once before sharing the app link.','<p class="body-text">Open the mobile setup guide for the Google Cloud connection and GitHub Pages steps. Configure the public client ID and API executable deployment ID in app-config.js, then upload the site files. Family members use Continue with Google after that.</p><p class="sub section">Your existing sheet and family records stay in the same Google backend.</p><div class="form-actions"><a class="button primary" href="MOBILE-SETUP.html" target="_blank" rel="noopener">Open setup guide</a>'+button('close','Close')+'</div>');}
   function phoneHelp(){openModal('Install Ghar on your phone','One shared link. Each person signs in with their own Google account.','<ol><li><strong>Android:</strong> open this link in Chrome. Choose Install app or Add to Home screen from the browser menu.</li><li><strong>iPhone:</strong> open this link in Safari. Tap Share → Add to Home Screen, enable Open as Web App if shown, and tap Add.</li><li>Open Ghar from the new home-screen icon and continue with Google.</li></ol><p class="sub section">An internet connection is needed to load and save family data. This is an installed web app; no APK or IPA is included.</p><div class="form-actions">'+button('close','Got it','','primary')+'</div>');}
-  function helpModal(){openModal('How Ghar works','A shared UI with your own Google Sheet as the database.','<p class="body-text">Plan costs in Monthly plan. Add paid purchases in Expenses. Record money sent between family members in Transfers. The family split uses active members and weights.</p><ol><li>Recorded spending = covered purchases + additional shared expenses.</li><li>Family Split has Plan (initial assigned costs), Extras (additional contributions) and Total (Plan + Extras). Covered purchases are not added twice.</li><li>Choose Plan or Extras for each payment or direct repayment. Total counts each adjustment once. Edit older entries to allocate them to a split.</li><li>Transfers reduce the sender’s balance and increase the receiver’s balance toward zero.</li><li>Electricity calculates floor usage and shares fixed-floor shortfalls and bill charges. Copy only your family’s amount to one monthly plan item.</li><li>Direct edits to Ghar database tabs appear on refresh or within 30 seconds while the app is visible. Open edit forms pause automatic refresh.</li></ol><p class="body-text">Google sign-in and file permissions are checked by the server. The head manages members and family settings. Direct sheet editors can also change the database according to their Google permissions.</p><div class="form-actions">'+button('close','Got it','','primary')+'</div>',true);}
+  function helpModal(){openModal('How Ghar works','A shared UI with your own Google Sheet as the database.','<p class="body-text">Plan costs in Monthly plan. Add paid purchases in Expenses. Record money sent between family members in Transfers. The family split uses active members and weights.</p><ol><li>Recorded spending = covered purchases + additional shared expenses.</li><li>Family Split has Plan (initial assigned costs), Extras (additional contributions) and Total (Plan + Extras). Covered purchases are not added twice.</li><li>Choose Plan or Extras for each payment or direct repayment. Total counts each adjustment once. Edit older entries to allocate them to a split.</li><li>Transfers reduce the sender’s balance and increase the receiver’s balance toward zero.</li><li>Repayments combines a Plan month and an Extras month. Log one payment with an allocation for each month.</li><li>Electricity calculates floor usage and shares fixed-floor shortfalls and bill charges. Copy only your family’s amount to one monthly plan item.</li><li>Direct edits to Ghar database tabs appear on refresh or within 30 seconds while the app is visible. Open edit forms pause automatic refresh.</li></ol><p class="body-text">Google sign-in and file permissions are checked by the server. The head manages members and family settings. Direct sheet editors can also change the database according to their Google permissions.</p><div class="form-actions">'+button('close','Got it','','primary')+'</div>',true);}
   function installModal(){openModal('Activate the Google version','One owner installs once. Family members then use the shared link.','<ol><li>Extract the ZIP and open <code>START-HERE.html</code> for the installation walkthrough.</li><li>Create a new standalone Google Apps Script project.</li><li>Paste the supplied <code>Code.gs</code>, <code>Index.html</code> and <code>appsscript.json</code>.</li><li>Deploy as <strong>User accessing the web app</strong>, with access for Google accounts.</li><li>Open the production <code>/exec</code> URL. Google handles sign-in. Create your family from the app.</li></ol><p class="body-text">No API key, OAuth client secret or separate server is required. Google’s authorization and Workspace policies still apply.</p><div class="form-actions">'+button('close','Close','','primary')+'</div>');}
   function launchModal(){openModal('Open your Google app','Paste the production URL once. This launcher will remember it on this device.','<form id="launch-form"><div class="field"><label for="live-url">Google Apps Script web app URL</label><input type="url" name="url" id="live-url" required placeholder="https://script.google.com/macros/s/…/exec" value="'+esc(storageGet('ghar-live-url'))+'"></div><p class="sub section">The live Google app opens in a new tab. If it has not been installed yet, use the installation guide included in the ZIP.</p><div id="launch-error"></div><div class="form-actions">'+button('install','Installation guide')+'<button class="button primary" type="submit">Continue with Google '+icon('external')+'</button></div></form>');}
   function showError(id,error){var target=$(id);if(target)target.innerHTML='<div class="form-error" role="alert">'+esc(error.message||error)+'</div>'+(remote&&error.code==='AUTH_REQUIRED'?button('remote-reauthorize','Continue with Google','lock','soft'):'');else toast(error.message||String(error));}
@@ -947,6 +1251,7 @@ var GharHistoryUI=(function(){
     if(t.dataset.archive){var table=t.dataset.archive,id=t.dataset.id;openModal('Move this entry to trash?','The entry is retained and can be restored from Logs & recycle bin.','<p class="body-text">It will be excluded from its view until restored. Archiving an electricity split does not remove a plan item already copied from it.</p><form id="confirm-archive" data-table="'+table+'" data-id="'+id+'"><div id="archive-error"></div><div class="form-actions">'+button('close','Cancel')+'<button class="button danger" type="submit">Move to trash</button></div></form>');return;}
     if(t.dataset.access){var m=S.db.members.find(function(m){return m.id===t.dataset.id;}),act=t.dataset.access;openModal(act==='grant'?'Grant sheet access?':'Remove sheet access?',m.name+' · '+m.email,'<p class="body-text">'+(act==='grant'?'This Google account will be allowed to edit the connected sheet. Google may send a sharing notification.':'This removes this account’s explicit editor permission on the sheet. Access through a Google group or inherited sharing can remain; end the membership too if app access must stop.')+'</p><form id="confirm-access" data-access="'+act+'" data-id="'+m.id+'"><div id="access-error"></div><div class="form-actions">'+button('close','Cancel')+'<button type="submit" class="button '+(act==='grant'?'primary':'danger')+'">'+(act==='grant'?'Grant access':'Remove access')+'</button></div></form>');return;}
     var action=t.dataset.action;
+    if(await R.action(action,t))return;
     if(await H.action(action,t))return;
     if(await E.action(action,t))return;
     if(action==='record-split-payment'){
@@ -976,9 +1281,9 @@ var GharHistoryUI=(function(){
     }
     if(action==='csv-budgets'){csv('Ghar-'+S.month+'-Plan.csv',['ID','Month','Description','Category','PlannedAmount','AssignedTo'],report().budgets.map(function(b){return [b.id,b.month,b.description,b.category,b.amount,memberName(b.assignedTo)];}));return;}
     if(action==='csv-transfers'){
-      csv('Ghar-'+S.month+'-Transfers.csv',['Date','From','To','Amount','Note','AppliesTo'],report().transfers.map(function(t){
-        var repayment=D.repaymentInfo(t.note);
-        return [t.date,memberName(t.from),memberName(t.to),t.amount,repayment.text,storedRepaymentLabel(repayment.split)];
+      csv('Ghar-'+S.month+'-Transfers.csv',['Date','From','To','Amount','Note','AppliesTo','Allocations'],report().transfers.map(function(t){
+        var repayment=D.transferInfo(t.note);
+        return [t.date,memberName(t.from),memberName(t.to),t.amount,repayment.text,storedRepaymentLabel(repayment.split),R.allocationText(t)];
       }));
       return;
     }
@@ -989,6 +1294,7 @@ var GharHistoryUI=(function(){
   }catch(e){toast(e.message||String(e));}finally{if(t.isConnected)t.disabled=false;}});
   document.addEventListener('submit',async function(event){var form=event.target;if(!form.id)return;event.preventDefault();if(S.saving)return;var submit=form.querySelector('button[type=submit]'),values=Object.fromEntries(new FormData(form).entries());if(submit)submit.disabled=true;
     try{
+      if(await R.submit(form,values))return;
       if(await H.submit(form,values))return;
       if(form.id==='electricity-form'||form.id==='post-electricity-form'){await E.submit(form);return;}
       if(form.id==='launch-form'){var u=new URL(values.url);if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname))throw new Error('Use the Google Apps Script production URL ending in /exec.');try{localStorage.setItem('ghar-live-url',u.href);}catch(e){}window.open(u.href,'_blank','noopener');closeModal();return;}
@@ -998,7 +1304,7 @@ var GharHistoryUI=(function(){
         var table=form.dataset.table,id=form.dataset.id;
         var old=id?S.db[table.toLowerCase()].find(function(x){return x.id===id;}):null;
         if(table==='Transfers'){
-          var legacyTransfer=old&&D.repaymentInfo(old.note).split==='total';
+          var legacyTransfer=old&&D.transferInfo(old.note).split==='total';
           values.note=D.repaymentValue(values.note,values.repaymentSplit,500,legacyTransfer);
         }
         if(table==='Expenses'){
@@ -1018,11 +1324,14 @@ var GharHistoryUI=(function(){
       if(form.id==='copy-budget-form'){await mutate('copyBudget',{fromMonth:values.fromMonth,toMonth:values.toMonth},'Monthly plan copied.');return;}
       if(form.id==='disconnect-form'){S.boot=await rpc('disconnect',{sheetId:S.db.connection.id});S.db=null;closeModal();renderOnboarding();toast('Sheet disconnected. The file was not deleted.');return;}
       if(form.id==='reset-demo-form'){S.boot=await rpc('reset');S.db=null;closeModal();renderOnboarding();return;}
-    }catch(e){var target={'electricity-form':'electricity-error','post-electricity-form':'electricity-error','launch-form':'launch-error','connect-form':'connect-error','setup-form':'setup-error','record-form':'record-error','confirm-archive':'archive-error','restore-bin-form':'restore-bin-error','confirm-access':'access-error','family-settings':'settings-error','copy-budget-form':'copy-error','disconnect-form':'disconnect-error'}[form.id];showError(target,e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
+    }catch(e){var target={'electricity-form':'electricity-error','post-electricity-form':'electricity-error','launch-form':'launch-error','connect-form':'connect-error','setup-form':'setup-error','record-form':'record-error','combined-repayment-form':'combined-repayment-error','confirm-archive':'archive-error','restore-bin-form':'restore-bin-error','confirm-access':'access-error','family-settings':'settings-error','copy-budget-form':'copy-error','disconnect-form':'disconnect-error'}[form.id];showError(target,e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
   });
-  document.addEventListener('change',function(event){var t=event.target;if(H.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.id==='payer-filter'){S.payer=t.value;expenseResults();return;}if(t.id==='type-filter'){S.type=t.value;expenseResults();return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
-  document.addEventListener('input',function(event){if(event.target.closest('#family-settings'))settingsDirty=true;if(event.target.id==='expense-search'){S.search=event.target.value;expenseResults();}});
+  document.addEventListener('change',function(event){var t=event.target;if(H.change(t)||R.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.id==='payer-filter'){S.payer=t.value;expenseResults();return;}if(t.id==='type-filter'){S.type=t.value;expenseResults();return;}if(t.id==='category-filter'){S.category=t.value;expenseResults();return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
+  document.addEventListener('input',function(event){R.input(event.target);if(event.target.closest('#family-settings'))settingsDirty=true;if(event.target.id==='expense-search'){S.search=event.target.value;expenseResults();}});
   document.addEventListener('keydown',function(event){if(S.saving){event.preventDefault();return;}if(!$('modal-root').children.length)return;if(event.key==='Escape'){closeModal();return;}if(event.key==='Tab'){var list=Array.from($('modal-root').querySelectorAll('button,input,select,textarea,a')).filter(function(x){return !x.disabled&&x.getClientRects().length;});if(!list.length)return;if(event.shiftKey&&document.activeElement===list[0]){event.preventDefault();list[list.length-1].focus();}else if(!event.shiftKey&&document.activeElement===list[list.length-1]){event.preventDefault();list[0].focus();}}});
+  var R=GharRepaymentUI.create({S:S,D:D,esc:esc,money:money,button:button,notice:notice,labelMonth:labelMonth,
+    balance:balance,person:person,openModal:openModal,mutate:mutate,render:render,randomId:randomId,today:today,
+    field:field,select:select,toast:toast});
   var H=GharHistoryUI.create({S:S,esc:esc,money:money,button:button,notice:notice,empty:empty,openModal:openModal,mutate:mutate,csv:csv,render:render});
   var E=GharElectricityUI.create({S:S,D:D,esc:esc,money:money,button:button,notice:notice,labelMonth:labelMonth,stats:stats,empty:empty,openModal:openModal,mutate:mutate,csv:csv});
   async function resumeRemembered(){
