@@ -65,12 +65,26 @@
 #ef-more-count{font-weight:400}
 #expense-more fieldset{border:0;padding:0;margin:5px 0 18px;min-width:0}
 #expense-more legend{font-weight:600;font-size:13px;padding:0;margin-bottom:8px}
+#ef-budget-picker{position:relative;border:0;padding:0;margin:0}
+#ef-budget-label{color:var(--purple-dark);font-size:12px}
+#ef-budget-picker summary{display:flex;align-items:center;justify-content:space-between;gap:8px;height:42px;border:1px solid #e9dff1;border-radius:9px;padding:0 12px;background:white;color:#705c80;font-size:12px;cursor:pointer;list-style:none}
+#ef-budget-picker summary::-webkit-details-marker{display:none}
+#ef-budget-picker summary::after{content:'';width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);flex:none;margin:0 2px 3px}
+#ef-budget-picker[open] summary::after{transform:rotate(225deg);margin-bottom:-3px}
+#ef-budget-picker summary:focus-visible{outline:3px solid #bda1d9;outline-offset:2px}
+#ef-budget-value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ef-budget-panel{position:absolute;top:calc(100% + 4px);left:0;width:100%;z-index:8;background:white;border:1px solid #e3d6ed;border-radius:10px;box-shadow:0 7px 22px #38254920}
+.ef-budget-list{max-height:min(280px,38vh);overflow-y:auto;padding:4px;overscroll-behavior:contain}
+#expense-controls .ef-budget-list label{display:flex;align-items:center;gap:9px;padding:8px;min-height:36px;margin:0;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.ef-budget-list label:hover,.ef-budget-list label:focus-within{background:var(--lavender-light)}
+#expense-controls .ef-budget-list input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--purple)}
+.ef-budget-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;padding:7px 10px;border-top:1px solid var(--line)}
 .ef-toolbar,.ef-sort,.ef-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 .ef-toolbar{justify-content:space-between}
 .ef-sort>.field{min-width:130px}
 #expense-results .table-meta{color:var(--purple-dark);font-size:12px;flex-wrap:wrap;gap:5px 12px}
 @media(max-width:850px){.ef-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:500px){.ef-grid{gap:10px}.ef-grid>.field:first-child:has(#ef-search){grid-column:1/-1}.ef-sort,.ef-actions{width:100%}.ef-sort>.field,.ef-actions>.button{min-width:0;flex:1}}
+@media(max-width:500px){.ef-grid{gap:10px}.ef-budget-field{grid-column:1/-1}.ef-grid>.field:first-child:has(#ef-search){grid-column:1/-1}.ef-sort,.ef-actions{width:100%}.ef-sort>.field,.ef-actions>.button{min-width:0;flex:1}}
 @media print{#expense-controls{display:none}}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
@@ -1021,7 +1035,7 @@ var GharRepaymentUI=(function(){
   async function mutate(action,args,message){var r=await rpc(action,args);S.db=r.state;S.error='';settingsDirty=false;closeModal();render();toast(r.warnings&&r.warnings.length?r.warnings.join(' '):message||'Saved to '+(S.demo?'the local demo':'Google Sheets')+'.');}
   async function refresh(quiet){
     if(S.busy||S.saving||!S.db||$('modal-root').children.length||S.view==='setup'||settingsDirty||
-       (quiet&&document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))return;
+       (quiet&&($('ef-budget-picker')?.open||(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))))return;
     var previous=S.db;
     S.busy=true;
     try{
@@ -1119,7 +1133,7 @@ var GharRepaymentUI=(function(){
   const expenseCollator = new Intl.Collator('en-IN', {numeric:true, sensitivity:'base'});
   const expenseDay = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'});
   const expenseDefaults = {
-    scope:'month', search:'', budget:'', payer:'', category:'', type:'', sign:'', min:'', max:'',
+    scope:'month', search:'', budget:[], payer:'', category:'', type:'', sign:'', min:'', max:'',
     from:'', to:'', dateStatus:'', recover:'', split:'', source:'', sourceRow:'', creator:'',
     createdFrom:'', createdTo:'', updatedFrom:'', updatedTo:'', id:'', version:'',
     sort:'date', direction:'desc'
@@ -1129,6 +1143,9 @@ var GharRepaymentUI=(function(){
 
   function expenseBudgetNames(rows) {
     const used = new Set(rows.map(e => e.budgetId).filter(Boolean));
+    for (const value of expenseFilter.budget) {
+      if (value.startsWith('v:')) used.add(value.slice(2));
+    }
     const names = new Map(), duplicateNames = new Map();
     for (const b of S.db.budgets) {
       if (!used.has(b.id) && (b.deletedAt || (expenseFilter.scope === 'month' && b.month !== S.month))) continue;
@@ -1195,11 +1212,12 @@ var GharRepaymentUI=(function(){
   }
   function filteredExpenses() {
     const f = expenseFilter, query = f.search.trim().toLowerCase();
+    const budgets = new Set(f.budget);
     const hasValue = (selection, value) => !selection || selection === (value ? 'v:' + value : 'none');
     const rows = expenseIndex.records.filter(r => {
       const e = r.e;
       return (!query || r.searchText.includes(query)) &&
-        (!f.budget || (f.budget === 'linked' ? !!e.budgetId : hasValue(f.budget, e.budgetId))) &&
+        (!budgets.size || (e.budgetId ? budgets.has('linked') || budgets.has('v:' + e.budgetId) : budgets.has('none'))) &&
         hasValue(f.payer, e.paidBy) && hasValue(f.category, r.category) && hasValue(f.type, e.treatment) &&
         hasValue(f.recover, r.recover) && hasValue(f.split, r.split) && hasValue(f.creator, r.creator) &&
         (!f.source || (f.source === 'referenced') === !!r.sourceRow) &&
@@ -1241,6 +1259,63 @@ var GharRepaymentUI=(function(){
       .sort((a, b) => expenseCollator.compare(a[1], b[1]) || expenseCollator.compare(a[0], b[0]));
     return [['', first], ...specials, ...ordered.map(([value, name]) => ['v:' + value, name])];
   }
+  function budgetSelectionLabel() {
+    const values = expenseFilter.budget;
+    if (!values.length) return 'All budget items';
+    if (values.length > 1) return values.length + ' selected';
+    if (values[0] === 'none') return 'No budget item';
+    if (values[0] === 'linked') return 'Any linked item';
+    return expenseIndex.budgets.get(values[0].slice(2)) || values[0].slice(2);
+  }
+  function expenseBudgetPicker(budgets) {
+    const options = expenseChoices('', budgets, [['linked', 'Any linked item'], ['none', 'No budget item']]).slice(1);
+    const selected = new Set(expenseFilter.budget);
+    return '<div class="field ef-budget-field"><span id="ef-budget-label" class="field-label">Budget item</span>' +
+      '<details id="ef-budget-picker"><summary id="ef-budget" aria-labelledby="ef-budget-label ef-budget-value">' +
+      '<span id="ef-budget-value">' + esc(budgetSelectionLabel()) + '</span></summary>' +
+      '<div class="ef-budget-panel"><div class="ef-budget-list" role="group" aria-labelledby="ef-budget-label">' +
+      options.map(([value, label]) => '<label><input type="checkbox" data-budget-choice value="' + esc(value) +
+        '"' + (selected.has(value) ? ' checked' : '') + '><span>' + esc(label) + '</span></label>').join('') +
+      '</div><div class="ef-budget-actions"><button type="button" class="text-button" data-action="budget-selection-clear">Clear selection</button>' +
+      '<button type="button" class="button tiny" data-action="budget-selection-done">Done</button></div></div></details></div>';
+  }
+  function changeBudgetSelection(input) {
+    const values = new Set(expenseFilter.budget);
+    if (!input) {
+      values.clear();
+    } else if (!input.checked) {
+      values.delete(input.value);
+    } else {
+      if (input.value === 'linked') {
+        for (const value of values) if (value.startsWith('v:')) values.delete(value);
+      } else if (input.value.startsWith('v:')) {
+        values.delete('linked');
+      }
+      values.add(input.value);
+    }
+    expenseFilter.budget = Array.from(values);
+    for (const box of $('ef-budget-picker').querySelectorAll('[data-budget-choice]')) box.checked = values.has(box.value);
+    $('ef-budget-value').textContent = budgetSelectionLabel();
+    expenseResults();
+  }
+  document.addEventListener('focusout', function(event) {
+    const picker = event.target.closest('#ef-budget-picker[open]');
+    if (picker && event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false;
+  });
+  function closeBudgetPicker() {
+    $('ef-budget-picker').open = false;
+    $('ef-budget').focus();
+  }
+  document.addEventListener('click', function(event) {
+    const picker = $('ef-budget-picker');
+    if (picker && picker.open && !picker.contains(event.target)) picker.open = false;
+  });
+  document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape' && event.target.closest('#ef-budget-picker[open]')) {
+      event.preventDefault();
+      closeBudgetPicker();
+    }
+  });
   function expenseOrderOptions() {
     const sort = expenseSorts.find(([key]) => key === expenseFilter.sort);
     const labels = sort[2] === 'date' ? ['Oldest first', 'Newest first'] :
@@ -1255,7 +1330,7 @@ var GharRepaymentUI=(function(){
       expenseInput(prefix + 'To', caption + ' through (IST)', 'date');
     return '<div id="expense-controls" role="search" aria-label="Expense filters"><div class="ef-grid">' +
       expenseInput('search', 'Search expenses', 'search', 'placeholder="Purchase, person, budget item or ID"') +
-      expenseSelect('budget', 'Budget item', expenseChoices('All budget items', budgets, [['linked','Any linked item'],['none','No budget item']])) +
+      expenseBudgetPicker(budgets) +
       expenseSelect('scope', 'Months to include', [['month',labelMonth(S.month)], ['all','All months']]) +
       expenseSelect('payer', 'Paid by', expenseChoices('All payers', [...members, ...records.filter(r => r.e.paidBy && !members.has(r.e.paidBy)).map(r => [r.e.paidBy, r.payer])], [['none','No payer']])) +
       expenseSelect('category', 'Category', expenseChoices('All categories', valuePairs(categories().concat(records.map(r => r.category))), [['none','No category']])) +
@@ -1512,6 +1587,8 @@ var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v
     if(action==='add-expense'){editRecord('Expenses');return;}if(action==='add-budget'){editRecord('Budgets');return;}if(action==='add-transfer'){editRecord('Transfers');return;}if(action==='add-member'){editRecord('Members');return;}
     if(action==='copy-join'){await copyText($('join-link').value);return;}if(action==='copy-split'){await copyText(splitText());return;}if(action==='print'){window.print();return;}
     if(action==='backup'){download('Ghar-'+S.db.settings.familyName.replace(/[^a-z0-9]+/gi,'-')+'-'+today()+'.json',JSON.stringify({version:D.VERSION,exportedAt:new Date().toISOString(),data:S.db},null,2),'application/json');return;}
+    if(action==='budget-selection-clear'){changeBudgetSelection(null);return;}
+    if(action==='budget-selection-done'){closeBudgetPicker();return;}
     if(action==='expense-reset'){
       expenseFilter = {...expenseDefaults};
       render();
@@ -1573,7 +1650,7 @@ var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v
       if(form.id==='reset-demo-form'){S.boot=await rpc('reset');S.db=null;closeModal();renderOnboarding();return;}
     }catch(e){var target={'electricity-form':'electricity-error','post-electricity-form':'electricity-error','launch-form':'launch-error','connect-form':'connect-error','setup-form':'setup-error','record-form':'record-error','combined-repayment-form':'combined-repayment-error','confirm-archive':'archive-error','restore-bin-form':'restore-bin-error','confirm-access':'access-error','family-settings':'settings-error','copy-budget-form':'copy-error','disconnect-form':'disconnect-error'}[form.id];showError(target,e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
   });
-  document.addEventListener('change',function(event){var t=event.target;if(H.change(t)||R.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.dataset.expenseKey){updateExpenseControl(t);return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
+  document.addEventListener('change',function(event){var t=event.target;if(H.change(t)||R.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.hasAttribute('data-budget-choice')){changeBudgetSelection(t);return;}if(t.dataset.expenseKey){updateExpenseControl(t);return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
   document.addEventListener('input',function(event){R.input(event.target);if(event.target.closest('#family-settings'))settingsDirty=true;if(event.target.tagName==='INPUT'&&event.target.dataset.expenseKey)updateExpenseControl(event.target);});
   document.addEventListener('keydown',function(event){if(S.saving){event.preventDefault();return;}if(!$('modal-root').children.length)return;if(event.key==='Escape'){closeModal();return;}if(event.key==='Tab'){var list=Array.from($('modal-root').querySelectorAll('button,input,select,textarea,a')).filter(function(x){return !x.disabled&&x.getClientRects().length;});if(!list.length)return;if(event.shiftKey&&document.activeElement===list[0]){event.preventDefault();list[list.length-1].focus();}else if(!event.shiftKey&&document.activeElement===list[list.length-1]){event.preventDefault();list[0].focus();}}});
   var R=GharRepaymentUI.create({S:S,D:D,esc:esc,money:money,button:button,notice:notice,labelMonth:labelMonth,
