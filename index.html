@@ -54,6 +54,24 @@
   .combined-balances td:last-child .button{width:100%}
   .combined-value{flex-shrink:0}
 }
+.ef-month-heading{font-size:14px;color:var(--purple-dark);margin:0 0 10px}
+#expense-controls{margin-bottom:18px}
+.ef-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}
+#expense-controls .field label{color:var(--purple-dark)}
+#expense-controls select,#expense-controls input{height:42px;text-overflow:ellipsis}
+#expense-more{border-block:1px solid var(--line);margin:16px 0}
+#expense-more summary{cursor:pointer;color:var(--purple-dark);font-weight:600;font-size:12px;padding:12px 0}
+#expense-more summary:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+#ef-more-count{font-weight:400}
+#expense-more fieldset{border:0;padding:0;margin:5px 0 18px;min-width:0}
+#expense-more legend{font-weight:600;font-size:13px;padding:0;margin-bottom:8px}
+.ef-toolbar,.ef-sort,.ef-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.ef-toolbar{justify-content:space-between}
+.ef-sort>.field{min-width:130px}
+#expense-results .table-meta{color:var(--purple-dark);font-size:12px;flex-wrap:wrap;gap:5px 12px}
+@media(max-width:850px){.ef-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.ef-grid{gap:10px}.ef-grid>.field:first-child:has(#ef-search){grid-column:1/-1}.ef-sort,.ef-actions{width:100%}.ef-sort>.field,.ef-actions>.button{min-width:0;flex:1}}
+@media print{#expense-controls{display:none}}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
@@ -962,7 +980,7 @@ var GharRepaymentUI=(function(){
   'use strict';
   var D=GharDomain,$=function(id){return document.getElementById(id);},nativeLive=typeof google!=='undefined'&&google.script&&google.script.run,remote=typeof GharRemote!=='undefined'?GharRemote:null,live=!!nativeLive;
   var icons={home:'M3 10 12 3l9 7M5 9v11h14V9M9 20v-7h6v7',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',plan:'M6 4h12v17H6zM9 4V2h6v2M9 9h6M9 13h6M9 17h4',receipt:'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h3',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 4a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',arrow:'M4 12h15M14 7l5 5-5 5',download:'M12 3v12M7 10l5 5 5-5M4 17v4h16v-4',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',check:'m5 12 4 4L19 6',info:'M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',alert:'m12 3 10 18H2zM12 9v5M12 17h.01',wallet:'M3 6V4h16v4M3 6h17v15H3zM16 12h5v5h-5z',refresh:'M20 7a9 9 0 1 0 1 8M20 2v6h-6',print:'M6 9V3h12v6M6 18H3V9h18v9h-3M6 15h12v6H6zM17 12h.01',share:'M9 13l6 4M9 11l6-4M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0',close:'m6 6 12 12M6 18 18 6',bag:'M4 7h16l-1 14H5zM8 7V5a4 4 0 0 1 8 0v2',external:'M14 3h7v7M21 3 10 14M10 3H3v18h18v-7',copy:'M8 8h13v13H8zM16 8V3H3v13h5',lock:'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',plus:'M12 4v16M4 12h16',settings:'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z',swap:'M3 7h17M16 3l4 4-4 4M21 17H4M8 13l-4 4 4 4',edit:'M16 3l5 5-12 12H4v-5zM13 6l5 5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',sheet:'M5 3h14v18H5zM5 8h14M5 13h14M5 18h14M11 8v13',link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l3-3',clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',heart:'M20 5a5 5 0 0 0-8 1 5 5 0 0 0-8-1c-5 5 4 12 8 16 4-4 13-11 8-16'};
-  var S={boot:null,db:null,view:'overview',month:today().slice(0,7),tab:'family',splitMode:'total',search:'',payer:'all',type:'all',category:'',busy:false,saving:false,error:'',draft:null,setupStep:1,demo:false},modalFocus=null,toastTimer,poll,settingsDirty=false;
+  var S={boot:null,db:null,view:'overview',month:today().slice(0,7),tab:'family',splitMode:'total',busy:false,saving:false,error:'',draft:null,setupStep:1,demo:false},modalFocus=null,toastTimer,poll,settingsDirty=false;
   var navs=[['overview','grid','Overview'],['expenses','receipt','Expenses'],['budgets','plan','Monthly plan'],['family','users','Family split'],['repayments','wallet','Repayments'],['transfers','swap','Transfers'],['electricity','wallet','Electricity'],['history','clock','Logs & recycle bin'],['settings','settings','Settings']];
   function randomId(){return typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);}
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
@@ -1086,24 +1104,248 @@ var GharRepaymentUI=(function(){
   function categoryBars(rows){if(!rows.length)return empty('No shared spending yet.','Your categories will appear as purchases are added.');var map=Object.create(null);rows.forEach(function(r){map[r.category]=(map[r.category]||0)+D.cents(r.amount);});var cat=Object.keys(map).map(function(k){return {name:k,value:map[k]/100};}).sort(function(a,b){return b.value-a.value;}),max=Math.max.apply(null,cat.map(function(c){return Math.abs(c.value);}).concat([1]));return cat.slice(0,6).map(function(c){return '<div class="category-row"><div class="spread"><span>'+esc(c.name)+'</span><span class="num">'+money(c.value)+'</span></div><div class="progress"><span style="width:'+Math.abs(c.value)/max*100+'%"></span></div></div>';}).join('')+'<p class="chart-note">Refunds reduce their category total. Personal, owner and direct expenses stay outside shared spending.</p>';}
   function trend(){var periods=months().slice(-6),reports=periods.map(function(m){return D.report(S.db,m,'actual');}),max=Math.max.apply(null,reports.map(function(r){return r.actual===null?0:Math.abs(r.actual);}).concat([1]));return '<div class="bar-chart">'+periods.map(function(m,i){var actual=reports[i].actual;return '<button class="bar-item '+(m===S.month?'active':'')+'" data-month="'+m+'" aria-label="'+labelMonth(m)+', recorded spending '+money(actual)+'"><span class="bar-value num">'+(actual===null?'Review':compact(actual))+'</span><span class="bar" style="height:'+(actual===null?3:Math.max(3,Math.abs(actual)/max*145))+'px"></span></button>';}).join('')+'</div><div class="bar-labels">'+periods.map(function(m){return '<span>'+new Date(m+'-01T12:00:00Z').toLocaleDateString('en-IN',{month:'short',timeZone:'UTC'})+'</span>';}).join('')+'</div><p class="chart-note">Tap a month to explore. Only recorded shared payments are included.</p>';}
   function tag(t){return '<span class="tag '+esc(t)+'">'+({covered:'Covered by plan',additional:'Additional',personal:'Personal',direct:'Direct repayment',owner:'Owner recovery'})[t]+'</span>';}
-  function expenseCategories(){
-    return Array.from(new Set(categories().concat(S.category?[S.category]:[],S.db.expenses.filter(function(row){return !row.deletedAt;}).map(function(row){
-      return row.category;
-    })).filter(function(category){return typeof category==='string'&&category;}))).sort(function(a,b){return a.localeCompare(b);});
+  const expenseTypes = new Map([
+    ['covered', 'Covered by plan'], ['additional', 'Additional'],
+    ['personal', 'Personal'], ['direct', 'Direct repayment'], ['owner', 'Owner recovery']
+  ]);
+  const expenseSorts = [
+    ['date', 'Expense date', 'date'], ['amount', 'Amount', 'number'], ['description', 'Purchase', 'text'],
+    ['budget', 'Budget item', 'text'], ['category', 'Category', 'text'], ['payer', 'Paid by', 'text'],
+    ['type', 'Expense type', 'text'], ['recover', 'Recover from', 'text'], ['split', 'Repayment split', 'text'],
+    ['month', 'Budget month', 'date'], ['creator', 'Created by', 'text'], ['createdAt', 'Created on', 'date'],
+    ['updatedAt', 'Last updated', 'date'], ['sourceRow', 'Source row', 'text'], ['id', 'Expense ID', 'text'],
+    ['version', 'Record version', 'number']
+  ];
+  const expenseCollator = new Intl.Collator('en-IN', {numeric:true, sensitivity:'base'});
+  const expenseDay = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit'});
+  const expenseDefaults = {
+    scope:'month', search:'', budget:'', payer:'', category:'', type:'', sign:'', min:'', max:'',
+    from:'', to:'', dateStatus:'', recover:'', split:'', source:'', sourceRow:'', creator:'',
+    createdFrom:'', createdTo:'', updatedFrom:'', updatedTo:'', id:'', version:'',
+    sort:'date', direction:'desc'
+  };
+  let expenseFilter = {...expenseDefaults}, expenseIndex, expenseMoreOpen = false;
+  let expenseFamily, expenseMonth;
+
+  function expenseBudgetNames(rows) {
+    const used = new Set(rows.map(e => e.budgetId).filter(Boolean));
+    const names = new Map(), duplicateNames = new Map();
+    for (const b of S.db.budgets) {
+      if (!used.has(b.id) && (b.deletedAt || (expenseFilter.scope === 'month' && b.month !== S.month))) continue;
+      let name = String(b.description || b.id);
+      if (expenseFilter.scope === 'all' && b.month) name += ' · ' + b.month;
+      if (b.deletedAt) name += ' (archived)';
+      names.set(b.id, name);
+      duplicateNames.set(name, (duplicateNames.get(name) || 0) + 1);
+    }
+    for (const [id, name] of names) {
+      if (duplicateNames.get(name) > 1) names.set(id, name + ' · ' + id);
+    }
+    for (const id of used) {
+      if (!names.has(id)) names.set(id, 'Missing budget item · ' + id);
+    }
+    return names;
   }
-  function filteredExpenses(){
-    return S.db.expenses.filter(function(expense){
-      return !expense.deletedAt&&expense.month===S.month&&
-        (S.payer==='all'||expense.paidBy===S.payer)&&
-        (S.type==='all'||expense.treatment===S.type)&&
-        (!S.category||expense.category===S.category)&&
-        (!S.search||[expense.description,expense.category,memberName(expense.paidBy)].join(' ').toLowerCase().includes(S.search.toLowerCase()));
-    }).sort(function(a,b){
-      return (b.date||'').localeCompare(a.date||'')||(b.updatedAt||'').localeCompare(a.updatedAt||'');
+
+  function expenseTimestamp(value) {
+    const time = value ? Date.parse(value) : NaN;
+    return Number.isFinite(time) ? time : null;
+  }
+  function buildExpenseIndex() {
+    const rows = S.db.expenses.filter(e => !e.deletedAt && (expenseFilter.scope === 'all' || e.month === S.month));
+    const budgets = expenseBudgetNames(rows);
+    const members = new Map(S.db.members.map(m => [m.id, m.name]));
+    const records = rows.map(e => {
+      const repayment = expenseRepayment(e);
+      const createdAt = expenseTimestamp(e.createdAt), updatedAt = expenseTimestamp(e.updatedAt);
+      const amount = e.amount == null || e.amount === '' ? NaN : Number(e.amount);
+      const r = {
+        e, id:e.id || '', month:e.month || '', date:e.date || '', description:repayment.text || '',
+        category:e.category || '', budget:budgets.get(e.budgetId) || '', payer:members.get(e.paidBy) || e.paidBy || '',
+        type:expenseTypes.get(e.treatment) || e.treatment || '',
+        recover:(e.treatment === 'direct' ? members.get(e.recoverFrom) : '') || e.recoverFrom || '',
+        split:repayment.split ? storedRepaymentLabel(repayment.split) : '', creator:e.createdBy || '',
+        sourceRow:e.sourceRow || '', amount:Number.isFinite(amount) ? amount : null,
+        version:e.version == null || e.version === '' || !Number.isFinite(Number(e.version)) ? null : Number(e.version),
+        createdAt, updatedAt, createdDay:createdAt === null ? '' : expenseDay.format(createdAt),
+        updatedDay:updatedAt === null ? '' : expenseDay.format(updatedAt)
+      };
+      r.dateStatus = !r.date ? 'missing' : r.date.slice(0, 7) !== r.month ? 'outside' : 'within';
+      r.searchText = [r.description, r.category, r.budget, r.payer, r.type, r.recover, r.split, r.month,
+        r.date, r.creator, r.sourceRow, r.id, e.budgetId, e.paidBy, e.recoverFrom, r.amount].join(' ').toLowerCase();
+      return r;
     });
+    return {records, budgets, members};
   }
-  function expensesView(){var r=report();return issuesNotice(r)+stats([['Recorded shared spending',money(r.actual),'Covered purchases + additional shared expenses'],['Covered by plan',money(r.covered),'Part of recorded spending, counted once'],['Additional shared expenses',money(r.additional),'Outside the initial plan']])+'<section class="card"><div class="filters"><label class="search">'+icon('search')+'<input id="expense-search" type="search" aria-label="Search expenses" placeholder="Search a purchase or category…" value="'+esc(S.search)+'"></label><select class="filter-select" id="payer-filter" aria-label="Filter by payer"><option value="all">Everyone</option>'+S.db.members.map(function(m){return '<option value="'+m.id+'" '+(S.payer===m.id?'selected':'')+'>'+esc(m.name)+'</option>';}).join('')+'</select><select class="filter-select" id="category-filter" aria-label="Filter by category"><option value="">All categories</option>'+expenseCategories().map(function(category){return '<option value="'+esc(category)+'" '+(S.category===category?'selected':'')+'>'+esc(category)+'</option>';}).join('')+'</select><select class="filter-select" id="type-filter" aria-label="Filter by treatment"><option value="all">All types</option>'+D.types.map(function(t){return '<option value="'+t+'" '+(S.type===t?'selected':'')+'>'+({covered:'Covered by plan',additional:'Additional',personal:'Personal',direct:'Direct repayment',owner:'Owner recovery'})[t]+'</option>';}).join('')+'</select>'+button('csv-expenses','CSV','download','tiny')+'</div><div id="expense-results"></div></section>';}
-  function expenseResults(){var rows=filteredExpenses();$('expense-results').innerHTML='<div class="table-meta"><span>'+rows.length+' matching entries</span><span class="num">Filtered total '+money(D.sum(rows))+'</span></div>'+(rows.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Purchase</th><th>Paid by</th><th>Type</th><th class="num">Amount</th><th></th></tr></thead><tbody>'+rows.map(function(e){var repayment=expenseRepayment(e);return '<tr><td style="white-space:nowrap">'+dateLabel(e.date)+'</td><td class="description">'+esc(repayment.text)+'<span class="detail">'+esc(e.category)+(e.treatment==='direct'?' · Repay from '+esc(memberName(e.recoverFrom))+' · '+storedRepaymentLabel(repayment.split):'')+'</span></td><td>'+person(e.paidBy)+'</td><td>'+tag(e.treatment)+'</td><td class="num">'+money(e.amount)+'</td><td><div class="row-actions"><button class="button tiny" data-edit="Expenses" data-id="'+e.id+'" aria-label="Edit '+esc(repayment.text)+'">'+icon('edit')+'</button></div></td></tr>';}).join('')+'</tbody></table></div>':empty('No purchases in this view.','Add an expense or adjust the filters.',button('add-expense','Add expense','plus','soft')));}
+
+  function expenseRangeError() {
+    const f = expenseFilter;
+    const inputs = document.querySelectorAll('#expense-controls input');
+    for (const input of inputs) {
+      if (!input.validity.valid) return 'Check the value in ' + input.labels[0].textContent + '.';
+    }
+    if (f.min !== '' && f.max !== '' && Number(f.min) > Number(f.max)) return 'Minimum amount must be less than or equal to maximum amount.';
+    for (const [from, to, label] of [['from','to','Expense'], ['createdFrom','createdTo','Created'], ['updatedFrom','updatedTo','Updated']]) {
+      if (f[from] && f[to] && f[from] > f[to]) return label + ' start date must be on or before the end date.';
+    }
+    return '';
+  }
+  function expenseInRange(value, from, to) {
+    return (!from || (value && value >= from)) && (!to || (value && value <= to));
+  }
+  function filteredExpenses() {
+    const f = expenseFilter, query = f.search.trim().toLowerCase();
+    const hasValue = (selection, value) => !selection || selection === (value ? 'v:' + value : 'none');
+    const rows = expenseIndex.records.filter(r => {
+      const e = r.e;
+      return (!query || r.searchText.includes(query)) &&
+        (!f.budget || (f.budget === 'linked' ? !!e.budgetId : hasValue(f.budget, e.budgetId))) &&
+        hasValue(f.payer, e.paidBy) && hasValue(f.category, r.category) && hasValue(f.type, e.treatment) &&
+        hasValue(f.recover, r.recover) && hasValue(f.split, r.split) && hasValue(f.creator, r.creator) &&
+        (!f.source || (f.source === 'referenced') === !!r.sourceRow) &&
+        (!f.sourceRow || r.sourceRow.toLowerCase().includes(f.sourceRow.trim().toLowerCase())) &&
+        (!f.id || r.id.toLowerCase().includes(f.id.trim().toLowerCase())) &&
+        (f.version === '' || r.version === Number(f.version)) &&
+        (!f.dateStatus || r.dateStatus === f.dateStatus) &&
+        (!f.sign || (r.amount !== null && Math.sign(r.amount) === Number(f.sign))) &&
+        (f.min === '' || (r.amount !== null && r.amount >= Number(f.min))) &&
+        (f.max === '' || (r.amount !== null && r.amount <= Number(f.max))) &&
+        expenseInRange(r.date, f.from, f.to) && expenseInRange(r.createdDay, f.createdFrom, f.createdTo) &&
+        expenseInRange(r.updatedDay, f.updatedFrom, f.updatedTo);
+    });
+    const direction = f.direction === 'asc' ? 1 : -1;
+    function compare(a, b, order) {
+      const emptyA = a == null || a === '', emptyB = b == null || b === '';
+      if (emptyA || emptyB) return Number(emptyA) - Number(emptyB);
+      return order * (typeof a === 'number' ? a - b : expenseCollator.compare(a, b));
+    }
+    return rows.sort((a, b) => compare(a[f.sort], b[f.sort], direction) || compare(a.date, b.date, -1) ||
+      compare(a.updatedAt, b.updatedAt, -1) || expenseCollator.compare(a.id, b.id));
+  }
+
+  function expenseOptions(options, key) {
+    return options.map(([value, label]) => '<option value="' + esc(value) + '"' +
+      (expenseFilter[key] === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+  }
+  function expenseSelect(key, label, options) {
+    if (!options.some(([v]) => v === expenseFilter[key])) expenseFilter[key] = expenseDefaults[key];
+    return '<div class="field"><label for="ef-' + key + '">' + label + '</label><select id="ef-' + key +
+      '" data-expense-key="' + key + '">' + expenseOptions(options, key) + '</select></div>';
+  }
+  function expenseInput(key, label, type, extra='') {
+    return '<div class="field"><label for="ef-' + key + '">' + label + '</label><input id="ef-' + key +
+      '" data-expense-key="' + key + '" type="' + type + '" value="' + esc(expenseFilter[key]) + '" ' + extra + '></div>';
+  }
+  function expenseChoices(first, pairs, specials=[]) {
+    const ordered = Array.from(new Map(pairs)).filter(([value]) => value)
+      .sort((a, b) => expenseCollator.compare(a[1], b[1]) || expenseCollator.compare(a[0], b[0]));
+    return [['', first], ...specials, ...ordered.map(([value, name]) => ['v:' + value, name])];
+  }
+  function expenseOrderOptions() {
+    const sort = expenseSorts.find(([key]) => key === expenseFilter.sort);
+    const labels = sort[2] === 'date' ? ['Oldest first', 'Newest first'] :
+      sort[2] === 'number' ? ['Lowest first', 'Highest first'] : ['A to Z', 'Z to A'];
+    return [['asc',labels[0]], ['desc',labels[1]]];
+  }
+  function expenseControls() {
+    const {records, budgets, members} = expenseIndex;
+    const valuePairs = values => values.map(value => [value, value]);
+    const choices = (title, key, missing) => expenseChoices(title, valuePairs(records.map(r => r[key])), [['none', missing]]);
+    const dates = (prefix, caption) => expenseInput(prefix + 'From', caption + ' from (IST)', 'date') +
+      expenseInput(prefix + 'To', caption + ' through (IST)', 'date');
+    return '<div id="expense-controls" role="search" aria-label="Expense filters"><div class="ef-grid">' +
+      expenseInput('search', 'Search expenses', 'search', 'placeholder="Purchase, person, budget item or ID"') +
+      expenseSelect('budget', 'Budget item', expenseChoices('All budget items', budgets, [['linked','Any linked item'],['none','No budget item']])) +
+      expenseSelect('scope', 'Months to include', [['month',labelMonth(S.month)], ['all','All months']]) +
+      expenseSelect('payer', 'Paid by', expenseChoices('All payers', [...members, ...records.filter(r => r.e.paidBy && !members.has(r.e.paidBy)).map(r => [r.e.paidBy, r.payer])], [['none','No payer']])) +
+      expenseSelect('category', 'Category', expenseChoices('All categories', valuePairs(categories().concat(records.map(r => r.category))), [['none','No category']])) +
+      expenseSelect('type', 'Expense type', expenseChoices('All types', [...expenseTypes, ...records.map(r => [r.e.treatment, r.type])], [['none','No type']])) +
+      '</div><details id="expense-more"' + (expenseMoreOpen ? ' open' : '') + '><summary>More filters<span id="ef-more-count"></span></summary>' +
+      '<fieldset><legend>Amounts and dates</legend><div class="ef-grid">' +
+      expenseSelect('sign', 'Amount type', [['','All amounts'],['1','Charge (+)'],['-1','Refund (−)'],['0','Zero amount']]) +
+      expenseInput('min', 'Minimum amount (₹)', 'number', 'step="0.01"') + expenseInput('max', 'Maximum amount (₹)', 'number', 'step="0.01"') +
+      expenseInput('from', 'Expense date from', 'date') + expenseInput('to', 'Expense date through', 'date') +
+      expenseSelect('dateStatus', 'Expense date status', [['','Any date status'],['within','Within budget month'],['outside','Outside budget month'],['missing','Date missing']]) +
+      '</div></fieldset><fieldset><legend>Repayment and recovery</legend><div class="ef-grid">' +
+      expenseSelect('recover', 'Recover from', choices('All members and owners', 'recover', 'No recovery target')) +
+      expenseSelect('split', 'Repayment split', expenseChoices('All splits', valuePairs(['Plan','Extras','Total only']), [['none','No repayment split']])) +
+      '</div></fieldset><fieldset><legend>Record details</legend><div class="ef-grid">' +
+      expenseSelect('creator', 'Created by', choices('All creators', 'creator', 'Creator missing')) +
+      expenseSelect('source', 'Source reference', [['','All records'],['referenced','Has source row'],['blank','No source row']]) +
+      expenseInput('sourceRow', 'Source row contains', 'search') +
+      dates('created','Created') + dates('updated','Updated') +
+      expenseInput('id', 'Expense ID contains', 'search') + expenseInput('version', 'Record version', 'number', 'min="0" step="1"') +
+      '</div></fieldset></details><div class="ef-toolbar"><div class="ef-sort">' +
+      expenseSelect('sort', 'Sort by', expenseSorts) + expenseSelect('direction', 'Order', expenseOrderOptions()) +
+      '</div><div class="ef-actions">' + button('expense-reset','Reset filters &amp; sort','refresh') +
+      button('csv-expenses','Export CSV','download') + '</div></div></div>';
+  }
+
+  function expensesView() {
+    const family = S.db.settings.familyId || S.db.connection?.id;
+    if (expenseFamily !== family || expenseMonth !== S.month) {
+      expenseFilter = {...expenseDefaults};
+      expenseMoreOpen = false;
+    }
+    expenseFamily = family;
+    expenseMonth = S.month;
+    expenseIndex = buildExpenseIndex();
+    const r = report();
+    return issuesNotice(r) + '<h2 class="ef-month-heading">Monthly summary · ' + esc(labelMonth(S.month)) + '</h2>' +
+      stats([['Recorded shared spending',money(r.actual),'Covered purchases + additional shared expenses'],
+        ['Covered by plan',money(r.covered),'Part of recorded spending, counted once'],
+        ['Additional shared expenses',money(r.additional),'Outside the initial plan']]) +
+      '<section class="card">' + expenseControls() + '<div id="expense-results"></div></section>';
+  }
+  function expenseResults() {
+    const target = $('expense-results'), error = expenseRangeError();
+    document.querySelector('[data-action="csv-expenses"]').disabled = !!error;
+    const activeMore = Array.from($('expense-more').querySelectorAll('[data-expense-key]')).filter(el => el.value !== '' || el.validity.badInput).length;
+    $('ef-more-count').textContent = activeMore ? ' (' + activeMore + ' active)' : '';
+    if (error) {
+      target.innerHTML = '<p role="alert" class="form-error">' + esc(error) + '</p>';
+      return;
+    }
+    const rows = filteredExpenses(), sum = rows.some(r => r.amount === null) ? null : D.sum(rows);
+    const table = rows.map(r => {
+      const e = r.e;
+      const details = [r.category];
+      if (r.budget) details.push('Budget item: ' + r.budget);
+      if (r.recover) details.push('Recover from ' + r.recover);
+      if (r.split) details.push(r.split);
+      const date = expenseFilter.scope === 'all' && r.date ? r.date : dateLabel(r.date);
+      return '<tr><td style="white-space:nowrap">' + esc(date) +
+        (expenseFilter.scope === 'all' && (!r.date || r.dateStatus === 'outside') ? '<span class="detail">Month: ' + esc(r.month) + '</span>' : '') +
+        '</td><td class="description">' + esc(r.description) + '<span class="detail">' + esc(details.filter(Boolean).join(' · ')) +
+        '</span></td><td>' + (expenseIndex.members.has(e.paidBy) ? person(e.paidBy) : esc(r.payer || 'Unassigned')) +
+        '</td><td><span class="tag ' + esc(e.treatment) + '">' + esc(r.type || 'Unknown type') + '</span></td><td class="num">' + money(r.amount) +
+        '</td><td><div class="row-actions"><button class="button tiny" data-edit="Expenses" data-id="' + esc(r.id) +
+        '" aria-label="Edit ' + esc(r.description) + '">' + icon('edit') + '</button></div></td></tr>';
+    }).join('');
+    target.innerHTML = '<div class="table-meta" role="status"><span>' + rows.length + ' matching ' +
+      (rows.length === 1 ? 'entry' : 'entries') + '</span><span class="num">Filtered total ' + money(sum) + '</span></div>' +
+      (rows.length ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Purchase</th><th>Paid by</th>' +
+        '<th>Type</th><th class="num">Amount</th><th aria-label="Actions"></th></tr></thead><tbody>' + table + '</tbody></table></div>' :
+        empty('No matching expenses.', 'Adjust the filters or add an expense.', button('add-expense','Add expense','plus','soft')));
+  }
+  function updateExpenseControl(el) {
+    const key = el.dataset.expenseKey;
+    if (!Object.hasOwn(expenseDefaults, key)) return;
+    expenseFilter[key] = el.value;
+    if (key === 'scope') {
+      render();
+      $('ef-scope').focus();
+      return;
+    }
+    if (key === 'sort') {
+      expenseFilter.direction = expenseSorts.find(([k]) => k === el.value)[2] === 'text' ? 'asc' : 'desc';
+      $('ef-direction').innerHTML = expenseOptions(expenseOrderOptions(), 'direction');
+    }
+    expenseResults();
+  }
+  document.addEventListener('toggle', function(event) {
+    if (event.target.id === 'expense-more' && event.target.isConnected) expenseMoreOpen = event.target.open;
+  }, true);
   function budgetView(){var r=report();return issuesNotice(r)+stats([['Initial monthly plan',money(r.planned),r.budgets.length+' budget items'],['Recorded spending',money(r.actual),'Log each paid bill as an expense'],['Plan + additional expenses',money(r.expected),'A forecast, separate from actual payments']])+'<section class="card"><div class="card-head"><div><h2>The plan for '+labelMonth(S.month)+'</h2><p>Assigned amounts are expected costs, not proof of payment.</p></div><div class="row">'+button('copy-budget','Copy a month','copy','tiny')+button('csv-budgets','CSV','download','tiny')+'</div></div>'+(r.budgets.length?'<div class="table-wrap"><table class="data-table"><thead><tr><th>Budget item</th><th>Assigned to</th><th class="num">Planned</th><th class="num">Linked purchases</th><th></th></tr></thead><tbody>'+r.budgets.map(function(b){var spent=r.expenses.filter(function(e){return e.budgetId===b.id&&e.treatment==='covered';});return '<tr><td class="description">'+esc(b.description)+'<span class="detail">'+esc(b.category)+'</span></td><td>'+person(b.assignedTo)+'</td><td class="num">'+money(b.amount)+'</td><td class="num">'+money(D.sum(spent))+'</td><td><div class="row-actions"><button class="button tiny" data-edit="Budgets" data-id="'+b.id+'" aria-label="Edit '+esc(b.description)+'">'+icon('edit')+'</button><button class="button tiny" data-pay-budget="'+b.id+'">Log payment</button></div></td></tr>';}).join('')+'</tbody><tfoot><tr><td colspan="2">Planned total</td><td class="num">'+money(r.planned)+'</td><td></td><td></td></tr></tfoot></table></div>':empty('Start with the costs you expect.','Add rent, groceries, bills and any other plan items.',button('add-budget','Add a plan item','plus','soft')))+'</section>';}
   function balance(n){return '<strong class="num '+(n<0?'negative':'positive')+'">'+money(Math.abs(n))+'</strong><span class="detail">'+(n>0?'To contribute':n<0?'To receive':'Balanced')+'</span>';}
   function familyView(){
@@ -1220,7 +1462,7 @@ var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v
   function csv(name,head,rows){function cell(v){if(typeof v==='number')return String(v);var s=String(v==null?'':v);if(/^\s*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}download(name,'\ufeff'+[head].concat(rows).map(function(r){return r.map(cell).join(',');}).join('\r\n'),'text/csv;charset=utf-8');toast('CSV downloaded.');}
   async function copyText(text){try{await navigator.clipboard.writeText(text);toast('Copied.');}catch(e){download('Ghar-summary.txt',text);toast('Summary downloaded.');}}
   function splitText(){var r=report(),label={plan:'Plan',extras:'Extras',total:'Total'}[S.splitMode];if(!r.split.valid)return r.split.reason;return S.db.settings.familyName+' · '+labelMonth(S.month)+'\n'+label+' split: '+money(r.split.total)+'\nPlan: '+money(r.planned)+' · Extras: '+money(r.additional)+' · Total: '+money(r.expected)+'\n\n'+r.split.lines.map(function(p){return p.name+': '+money(Math.abs(p.net))+(p.net>0?' to contribute':p.net<0?' to receive':' balanced');}).join('\n')+'\n\n'+(S.splitMode==='total'?'Total includes each repayment once.':'Balances include repayments applied to '+label+'.')+' Planned assignments are not proof of payment.';}
-  function go(view){settingsDirty=false;S.view=view;S.search='';S.payer='all';S.type='all';render();window.scrollTo({top:0,behavior:'instant'});}
+  function go(view){settingsDirty=false;S.view=view;render();window.scrollTo({top:0,behavior:'instant'});}
   async function connect(id){S.db=await rpc('connect',{sheet:id});S.boot=await rpc('bootstrap');S.view='overview';render();window.scrollTo({top:0,behavior:'instant'});toast(S.demo?'Demo family opened.':'Family sheet connected.');}
   async function sample(){var b=await rpc('bootstrap');var result=await rpc('initialize',{setup:{nonce:'demo-'+Date.now(),familyName:'Sample Family',startMonth:today().slice(0,7),headIndex:0,members:[{name:'You',email:b.profile.email},{name:'Priya',email:'priya@example.net'},{name:'Arjun',email:'arjun@example.net'}]}});var db=result.state,m=db.members,period=today().slice(0,7),dt=today();var budgetRows=[['Home rent','Rent',18000,m[0].id],['Groceries & essentials','Groceries',7000,m[1].id],['Electricity & gas','Utilities',3000,m[2].id],['Family extras','Other',2000,m[0].id]];
     for(var x of budgetRows)await rpc('save',{table:'Budgets',values:{month:period,description:x[0],category:x[1],amount:x[2],assignedTo:x[3]}});
@@ -1270,13 +1512,18 @@ var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v
     if(action==='add-expense'){editRecord('Expenses');return;}if(action==='add-budget'){editRecord('Budgets');return;}if(action==='add-transfer'){editRecord('Transfers');return;}if(action==='add-member'){editRecord('Members');return;}
     if(action==='copy-join'){await copyText($('join-link').value);return;}if(action==='copy-split'){await copyText(splitText());return;}if(action==='print'){window.print();return;}
     if(action==='backup'){download('Ghar-'+S.db.settings.familyName.replace(/[^a-z0-9]+/gi,'-')+'-'+today()+'.json',JSON.stringify({version:D.VERSION,exportedAt:new Date().toISOString(),data:S.db},null,2),'application/json');return;}
+    if(action==='expense-reset'){
+      expenseFilter = {...expenseDefaults};
+      render();
+      $('ef-search').focus();
+      return;
+    }
     if(action==='csv-expenses'){
-      csv('Ghar-'+S.month+'-Expenses.csv',['ID','Date','Month','Description','Category','Amount','PaidBy','Treatment','BudgetID','RecoverFrom','RepaymentSplit'],
-        filteredExpenses().map(function(e){
-          var repayment=expenseRepayment(e);
-          return [e.id,e.date,e.month,repayment.text,e.category,e.amount,memberName(e.paidBy),e.treatment,e.budgetId,
-            e.treatment==='direct'?memberName(e.recoverFrom):e.recoverFrom,repayment.split?storedRepaymentLabel(repayment.split):''];
-        }));
+      if (expenseRangeError()) return;
+      const period = expenseFilter.scope === 'all' ? 'All-months' : S.month;
+      csv('Ghar-'+period+'-Expenses.csv',['ID','Date','Month','Description','Category','Amount','PaidBy','Treatment','BudgetID','RecoverFrom','RepaymentSplit','Budget item'],
+        filteredExpenses().map(r => [r.id,r.date,r.month,r.description,r.category,r.e.amount,r.payer || 'Unassigned',r.e.treatment,
+          r.e.budgetId,r.recover,r.split,r.budget]));
       return;
     }
     if(action==='csv-budgets'){csv('Ghar-'+S.month+'-Plan.csv',['ID','Month','Description','Category','PlannedAmount','AssignedTo'],report().budgets.map(function(b){return [b.id,b.month,b.description,b.category,b.amount,memberName(b.assignedTo)];}));return;}
@@ -1326,8 +1573,8 @@ var old=id?S.db[table.toLowerCase()].find(function(r){return r.id===id;}):null,v
       if(form.id==='reset-demo-form'){S.boot=await rpc('reset');S.db=null;closeModal();renderOnboarding();return;}
     }catch(e){var target={'electricity-form':'electricity-error','post-electricity-form':'electricity-error','launch-form':'launch-error','connect-form':'connect-error','setup-form':'setup-error','record-form':'record-error','combined-repayment-form':'combined-repayment-error','confirm-archive':'archive-error','restore-bin-form':'restore-bin-error','confirm-access':'access-error','family-settings':'settings-error','copy-budget-form':'copy-error','disconnect-form':'disconnect-error'}[form.id];showError(target,e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
   });
-  document.addEventListener('change',function(event){var t=event.target;if(H.change(t)||R.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.id==='payer-filter'){S.payer=t.value;expenseResults();return;}if(t.id==='type-filter'){S.type=t.value;expenseResults();return;}if(t.id==='category-filter'){S.category=t.value;expenseResults();return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
-  document.addEventListener('input',function(event){R.input(event.target);if(event.target.closest('#family-settings'))settingsDirty=true;if(event.target.id==='expense-search'){S.search=event.target.value;expenseResults();}});
+  document.addEventListener('change',function(event){var t=event.target;if(H.change(t)||R.change(t))return;if(t.closest('#family-settings'))settingsDirty=true;if(t.id==='month'){try{S.month=D.month(t.value);render();}catch(e){toast(e.message);}return;}if(t.dataset.expenseKey){updateExpenseControl(t);return;}if(t.id==='member-count'){captureSetup();var count=+t.value;while(S.draft.members.length<count)S.draft.members.push({name:'Member '+(S.draft.members.length+1),email:''});S.draft.members=S.draft.members.slice(0,count);if(S.draft.headIndex>=count)S.draft.headIndex=0;renderSetup();return;}if(t.name==='headIndex'){captureSetup();renderSetup();return;}if(t.id==='form-treatment'||t.id==='form-date')expenseFields();});
+  document.addEventListener('input',function(event){R.input(event.target);if(event.target.closest('#family-settings'))settingsDirty=true;if(event.target.tagName==='INPUT'&&event.target.dataset.expenseKey)updateExpenseControl(event.target);});
   document.addEventListener('keydown',function(event){if(S.saving){event.preventDefault();return;}if(!$('modal-root').children.length)return;if(event.key==='Escape'){closeModal();return;}if(event.key==='Tab'){var list=Array.from($('modal-root').querySelectorAll('button,input,select,textarea,a')).filter(function(x){return !x.disabled&&x.getClientRects().length;});if(!list.length)return;if(event.shiftKey&&document.activeElement===list[0]){event.preventDefault();list[list.length-1].focus();}else if(!event.shiftKey&&document.activeElement===list[list.length-1]){event.preventDefault();list[0].focus();}}});
   var R=GharRepaymentUI.create({S:S,D:D,esc:esc,money:money,button:button,notice:notice,labelMonth:labelMonth,
     balance:balance,person:person,openModal:openModal,mutate:mutate,render:render,randomId:randomId,today:today,
